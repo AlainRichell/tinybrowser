@@ -110,12 +110,13 @@ that can differ by a level or two from what the page painted.
 ## Rounded corners
 
 The **Esquinas** slider at the top of the options panel rounds the four corners of **that** window:
-0 leaves the rectangle it has always been, and 100 takes the largest radius four equal corners allow —
-half the shorter side — so a 160×90 window becomes a capsule and a 60×60 one a circle. The window
-changes shape while the slider moves, with no reload. It is a property of the window, like the pin:
-each one keeps its own, `.to` snapshots remember it and `Ctrl+Alt+D` copies it (`--radius N` from a
-shortcut). The start bar caps its own radius at 10 px so its address field and buttons stay inside
-the shape.
+0 leaves the rectangle it has always been, and the number is the corner size in pixels (up to 256,
+clipped to half the shorter side). The curve is a superellipse, not a quarter circle, so the corner
+melts into the straight edge with no seam — the squircle look. The window changes shape while the
+slider moves, with no reload, and resizing it leaves the corner at the size you chose. It is a
+property of the window, like the pin: each one keeps its own, `.to` snapshots remember it and
+`Ctrl+Alt+D` copies it (`--radius N` from a shortcut). The start bar caps its own radius at 10 px so
+its address field and buttons stay inside the shape.
 
 ## Snapshots: `.to` files
 

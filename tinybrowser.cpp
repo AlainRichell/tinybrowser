@@ -156,9 +156,9 @@ bool g_trayOnly = true;
 // has always done. Unpinned it behaves like any window -- it can be covered. It is not an app option:
 // each window has its own answer, and a .to carries it.
 bool g_pinned = true;
-// Per window, like the pin: 0 leaves the rectangle, 100 rounds every corner as far as the shorter
-// side allows (one superellipse), and anything in between is that share of the maximum radius. It is
-// not an app option and nothing is written to the options file; a .to carries it.
+// Per window, like the pin: 0 leaves the rectangle, 1 to 256 is the corner size in layout pixels
+// (clamped to half the shorter side), and nothing here depends on the window's size. It is not an
+// app option and nothing is written to the options file; a .to carries it.
 int g_cornerRadius = 0;
 // Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
 // and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
@@ -308,7 +308,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
     background:#2b3644}
   #settings input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
     width:9px;height:9px;margin-top:-2.5px;border-radius:50%;background:#4a90c2}
-  #settings .value{flex:0 0 12px;text-align:right;color:#7fb3d5}
+  #settings .value{flex:0 0 20px;text-align:right;color:#7fb3d5}
   #settings .inline{cursor:default}
   #settings .inline input[type=range]{flex:1 1 auto;width:auto;min-width:0}
   #closepanel2{font-size:9px;color:#5b6b7d;margin-top:1px}
@@ -347,7 +347,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 )HTML" LR"HTML(
 <div id="settings"%SETTINGS_HIDDEN%>
 <div class="title">Contenedor<select id="container" title="Contenedor">%CONTAINER_OPTIONS%</select><input id="containernew" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="nombre" hidden></div>
-<label class="inline" title="Solo esta ventana"><span>Esquinas</span><input type="range" id="corner" min="0" max="100" step="1" value="%CORNER_RADIUS%"><span class="value" id="cornervalue">%CORNER_RADIUS%</span></label>
+<label class="inline" title="Solo esta ventana"><span>Esquinas</span><input type="range" id="corner" min="0" max="256" step="1" value="%CORNER_RADIUS%"><span class="value" id="cornervalue">%CORNER_RADIUS%</span></label>
 <label title="Ctrl+Alt+C y Ctrl+Alt+W no la ocultan (Ctrl+Alt+O)"><input type="checkbox" id="nohide"%CHECKED_NOHIDE%><span>No ocultable</span></label>
 <label><input type="checkbox" id="nooverlap"%CHECKED_OVERLAP%><span>No solapar ventanas</span></label>
 <label><input type="checkbox" id="push"%CHECKED_PUSH%%PUSH_DISABLED%><span>Al arrastrar, empujar otras</span></label>
@@ -746,11 +746,18 @@ void SwitchContainer(const std::wstring& name);
 void TeardownEngine();
 void CreateWebView();
 
-// How round this window is right now, in physical pixels. The percentage is a share of the largest
-// corner four of them can take: half the shorter side, where the corners meet and the rectangle
-// becomes one superellipse. The start bar is capped, because at full rounding its address field and
-// buttons would be cut by the same shape the page wants.
+// How round this window is right now, in physical pixels. The value is a fixed number of layout
+// pixels (0-256), scaled to this window's DPI and clamped to half the shorter side, where the
+// corners meet and the rectangle becomes one superellipse. The start bar is capped, because at full
+// rounding its address field and buttons would be cut by the same shape the page wants.
 constexpr int kBarCornerMax = 10;
+// The most the panel offers, in layout pixels. A window can only take half its shorter side, so a
+// small one stops at that; the slider still goes all the way and the panel is not rebuilt around the
+// size of the window it is showing over.
+constexpr int kCornerMax = 256;
+
+int ScaleForDpi(int value, UINT dpi);
+UINT WindowDpi(HWND window);
 
 int CornerRadiusPx() {
   if (!g_window || g_cornerRadius <= 0) {
@@ -763,13 +770,16 @@ int CornerRadiusPx() {
   const int width = client.right - client.left;
   const int height = client.bottom - client.top;
   const int shortest = width < height ? width : height;
-  int radius = (shortest * g_cornerRadius + 100) / 200;
+  const UINT dpi = WindowDpi(g_window);
+  // A fixed size, not a share of the window: resizing it no longer grows or shrinks the corner.
+  int radius = ScaleForDpi(g_cornerRadius, dpi);
   const int most = shortest / 2;
   if (radius > most) {
     radius = most;
   }
-  if (g_showingBar && radius > kBarCornerMax) {
-    radius = kBarCornerMax;
+  const int barMost = ScaleForDpi(kBarCornerMax, dpi);
+  if (g_showingBar && radius > barMost) {
+    radius = barMost;
   }
   return radius;
 }
@@ -3099,8 +3109,8 @@ void OnBarCommand(const std::wstring& message) {
     // Corners are a property of this window, like the pin: the slider changes the shape and nothing
     // is written anywhere, so it can travel on every step of the drag.
     case L'R': {
-      const long percent = std::wcstol(message.c_str() + 1, nullptr, 10);
-      g_cornerRadius = (int)(percent < 0 ? 0 : (percent > 100 ? 100 : percent));
+      const long pixels = std::wcstol(message.c_str() + 1, nullptr, 10);
+      g_cornerRadius = (int)(pixels < 0 ? 0 : (pixels > kCornerMax ? kCornerMax : pixels));
       ApplyCornerRegion();
       break;
     }
@@ -3489,7 +3499,7 @@ bool ReadState(const std::wstring& path, TinyState* state) {
   state->pinned = (pinned == 0 || pinned == 1) ? pinned : -1;
   // Older snapshots say nothing about the corners: the window opens with the rectangle it had.
   const int radius = (int)GetPrivateProfileIntW(kStateSection, L"Radius", (UINT)-1, path.c_str());
-  state->radius = (radius >= 0 && radius <= 100) ? radius : -1;
+  state->radius = (radius >= 0 && radius <= kCornerMax) ? radius : -1;
   // Older snapshots say nothing about hiding: the window keeps its own answer.
   const int noHide = (int)GetPrivateProfileIntW(kStateSection, L"NoHide", (UINT)-1, path.c_str());
   state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
@@ -5663,7 +5673,7 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
     // Same row as the bar's panel, and the same per-window meaning.
     html += std::wstring(
                 L"<label class='inline' title='Solo esta ventana'><span>Esquinas</span>"
-                L"<input type='range' id='tp-corner' min='0' max='100' step='1' value='") +
+                L"<input type='range' id='tp-corner' min='0' max='256' step='1' value='") +
             corners + L"'><span class='value' id='tp-cornerval'>" + corners + L"</span></label>";
     // Per window, like the corners: the same flag Ctrl+Alt+O flips.
     html += std::wstring(L"<label><input type='checkbox' data-on='O1' data-off='O0'") +
@@ -6287,7 +6297,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else if (option == L"--radius") {
       const long value = std::wcstol(rest.c_str(), nullptr, 10);
-      g_cornerRadius = (int)(value < 0 ? 0 : (value > 100 ? 100 : value));
+      g_cornerRadius = (int)(value < 0 ? 0 : (value > kCornerMax ? kCornerMax : value));
       const size_t end = rest.find(L' ');
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else if (option == L"--nohide") {

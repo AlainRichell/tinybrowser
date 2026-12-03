@@ -1,5 +1,14 @@
 # Novedades
 
+## 1.1.22 - 2026-12-03
+
+- **Las esquinas ya no dependen del tamaño de la ventana.** El deslizador Esquinas pasa de porcentaje
+  del lado corto a píxeles fijos (0–256, recortados a la mitad del lado más corto): redimensionar ya
+  no encoge ni agranda la curva, y en una ventana chica la esquina conserva el tamaño elegido. Sigue
+  siendo la superelipse n=5 de la 1.1.21. Un `.to` viejo trae `Radius` como porcentaje; se abre con
+  ese número leído como píxeles, y si no queda bien se ajusta con el deslizador.
+- La versión sube a **1.1.22**.
+
 ## 1.1.21 - 2026-12-03
 
 - **Esquinas tipo Apple: la curva ahora es una superelipse.** El arco circular unía el lado recto con

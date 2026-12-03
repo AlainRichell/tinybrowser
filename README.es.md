@@ -222,11 +222,12 @@ nada que migrar.
 ### Esquinas de la ventana
 
 El deslizador **Esquinas**, arriba del panel de opciones, redondea las cuatro esquinas de **esa**
-ventana: en 0 queda el rectángulo de siempre y en 100 cada esquina toma el radio máximo que permiten
-cuatro esquinas iguales —la mitad del lado más corto—, así que una ventana de 160x90 queda como una
-cápsula y una de 60x60 como un círculo. La ventana cambia de forma mientras arrastrás el control, sin
-recargar la página. Es una propiedad de la ventana, como la chincheta: cada una tiene la suya, el
-`.to` la guarda y `Ctrl+Alt+D` la copia (desde un acceso directo, `--radius N`). La barra de inicio
+ventana: en 0 queda el rectángulo de siempre y el número es el tamaño de la esquina en píxeles (hasta
+256, recortado a la mitad del lado más corto). La curva es una superelipse, no un cuarto de círculo,
+así que la esquina se funde con el borde recto sin costura: el look squircle tipo Apple. La ventana
+cambia de forma mientras arrastrás el control, sin recargar la página, y al redimensionarla la esquina
+mantiene el tamaño elegido. Es una propiedad de la ventana, como la chincheta: cada una tiene la suya,
+el `.to` la guarda y `Ctrl+Alt+D` la copia (desde un acceso directo, `--radius N`). La barra de inicio
 limita su propio radio a 10 px para que el campo de dirección y los botones no queden cortados.
 
 ## Requisitos
