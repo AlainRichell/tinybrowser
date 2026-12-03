@@ -71,6 +71,8 @@ constexpr UINT kHotkeyHide = 5;       // Ctrl+Alt+C
 constexpr UINT kHotkeyPick = 6;       // Ctrl+Alt+A
 constexpr UINT kHotkeyState = 7;      // Ctrl+Alt+G
 constexpr UINT kHotkeyOne = 8;        // Ctrl+Alt+W
+// Ctrl+Alt+O: this window stays on screen through Ctrl+Alt+C and Ctrl+Alt+W.
+constexpr UINT kHotkeyNoHide = 9;
 // No chord of its own: the forward button of the mouse is what sends it.
 constexpr UINT kHotkeyForward = 20;
 // What the hook -- and the close path -- posts to the window: wparam is one of the ids above.
@@ -101,6 +103,9 @@ constexpr UINT kAskHiddenByW = WM_APP + 3;
 // Asked by the listener before Ctrl+Alt+T opens anything: does this window still have nothing but its
 // empty start page? The one that says yes is reused instead of opening another window just like it.
 constexpr UINT kAskPristine = WM_APP + 4;
+// Asked with SendMessage by the copy that owns Ctrl+Alt+C: may this window be hidden? A No ocultable
+// window must not hold the chord in its hide direction, or the copies it did hide never come back.
+constexpr UINT kAskNoHide = WM_APP + 5;
 // The icon answers on its own message, away from the chords' kHotkeyMessage.
 constexpr UINT kTrayMessage = WM_APP + 2;
 constexpr UINT kTrayId = 1;  // one icon per window handle, and this app has one
@@ -154,6 +159,9 @@ bool g_pinned = true;
 // side allows (a capsule), and anything in between is that share of the maximum radius. It is not an
 // app option and nothing is written to the options file; a .to carries it.
 int g_cornerRadius = 0;
+// Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
+// and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
+bool g_noHide = false;
 // Option: the floating strip stays where it is after one of its buttons is pressed. On by default;
 // with it off the strip goes away on every press, as it did first.
 bool g_stripStays = true;
@@ -329,6 +337,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <div><span class="k">Ctrl+Alt+Z</span> atr&aacute;s</div>
 <div><span class="k">Ctrl+Alt+C</span> ocultar</div>
 <div><span class="k">Ctrl+Alt+W</span> ocultar una</div>
+<div><span class="k">Ctrl+Alt+O</span> no ocultable</div>
 <div><span class="k">Ctrl+Alt+A</span> gotero</div>
 <div><span class="k">Ctrl+Alt+X</span> cerrar</div>
 <div><span class="k">Alt+arrastrar</span> mover</div>
@@ -338,6 +347,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <div id="settings"%SETTINGS_HIDDEN%>
 <div class="title">Contenedor<select id="container" title="Contenedor">%CONTAINER_OPTIONS%</select><input id="containernew" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="nombre" hidden></div>
 <label class="inline" title="Solo esta ventana"><span>Esquinas</span><input type="range" id="corner" min="0" max="100" step="1" value="%CORNER_RADIUS%"><span class="value" id="cornervalue">%CORNER_RADIUS%</span></label>
+<label title="Ctrl+Alt+C y Ctrl+Alt+W no la ocultan (Ctrl+Alt+O)"><input type="checkbox" id="nohide"%CHECKED_NOHIDE%><span>No ocultable</span></label>
 <label><input type="checkbox" id="nooverlap"%CHECKED_OVERLAP%><span>No solapar ventanas</span></label>
 <label><input type="checkbox" id="push"%CHECKED_PUSH%%PUSH_DISABLED%><span>Al arrastrar, empujar otras</span></label>
 <label><input type="checkbox" id="trayonly"%CHECKED_TRAY%><span>Solo en notificaciones</span></label>
@@ -351,6 +361,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <label><input type="checkbox" id="desktopicon"%DESKTOP_CHECKED%%DESKTOP_DISABLED%><span>Icono en el escritorio</span></label>
 <div class="note">%SETUP_STATUS%</div>
 </div>
+)HTML" LR"HTML(
 <script>
 (function () {
   function send(message) { try { window.chrome.webview.postMessage(message); } catch (e) { } }
@@ -419,6 +430,9 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
     cornerValue.textContent = corner.value;
     send("R" + corner.value);
   };
+  // Per window, like the corners: Ctrl+Alt+O does the same from anywhere.
+  var noHide = document.getElementById("nohide");
+  noHide.onchange = function () { send("O" + (noHide.checked ? "1" : "0")); };
 
   // The container menu is the list the host keeps in the options file; a name that is not there yet
   // is typed on the same line, so the panel never grows and no dialog is needed.
@@ -715,6 +729,7 @@ void RefreshStripAddress();    // the strip's field follows the page while the s
 void RefreshStripHistory();    // ... and so do its back and forward buttons
 void ShowPagePanel(const wchar_t* which);  // options over the page, without leaving it
 void SetPinned(bool on);       // per window: over every other window, or an ordinary one
+void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
 void DestroyStrip();
 
 // Containers: one WebView2 profile per container inside the one data folder. The window's container
@@ -825,6 +840,7 @@ void ShowBar() {
     slot += disabled.size();  // every button has its own placeholder, not just the first
   }
   ReplaceToken(&html, L"%CHECKED_OVERLAP%", g_blockOverlap ? L" checked" : L"");
+  ReplaceToken(&html, L"%CHECKED_NOHIDE%", g_noHide ? L" checked" : L"");
   ReplaceToken(&html, L"%CHECKED_PUSH%", g_pushOthers ? L" checked" : L"");
   ReplaceToken(&html, L"%CHECKED_TRAY%", g_trayOnly ? L" checked" : L"");
   ReplaceToken(&html, L"%CHECKED_STAYS%", g_stripStays ? L" checked" : L"");
@@ -1238,14 +1254,21 @@ void ToggleOneInstance();       // Ctrl+Alt+W, below the all-or-nothing chord
 void ToggleAllInstances();  // defined with the app-wide chord below
 
 // Hiding and showing are commands rather than toggles: every copy of the app obeys the same one on
-// the same press, so two of them can never drift into opposite states.
-void HideInstance() {
-  if (g_window && IsWindowVisible(g_window)) {
-    if (g_controller) {
-      g_controller->put_IsVisible(FALSE);
-    }
-    ShowWindow(g_window, SW_HIDE);
+// the same press, so two of them can never drift into opposite states. A No ocultable window refuses
+// here, which is the one place every hide path goes through. `force` is the shell's own hide/show
+// cycle (a style change needs one), not a command: the window comes back in the same handler.
+bool HideInstance(bool force = false) {
+  if (!force && g_noHide) {
+    return false;
   }
+  if (!g_window || !IsWindowVisible(g_window)) {
+    return false;
+  }
+  if (g_controller) {
+    g_controller->put_IsVisible(FALSE);
+  }
+  ShowWindow(g_window, SW_HIDE);
+  return true;
 }
 
 // Only one copy comes back holding the keyboard (`focus`); several windows activating at once
@@ -1326,13 +1349,16 @@ void HandleHotkey(UINT id, LPARAM data) {
     ToggleAllInstances();
   } else if (id == kHotkeyOne) {
     ToggleOneInstance();
+  } else if (id == kHotkeyNoHide) {
+    SetNoHide(!g_noHide);
   } else if (id == kCommandHideAll) {
     HideInstance();
   } else if (id == kCommandShowAll) {
     ShowInstance(data != 0);
   } else if (id == kCommandHideOne) {
-    g_hiddenByW = true;  // the next W brings this one back, not another
-    HideInstance();
+    // Only when it really went away: the next W brings this one back, not another. A No ocultable
+    // window stays visible and keeps W free for the window it did hide.
+    g_hiddenByW = HideInstance();
   } else if (id == kCommandShowOne) {
     ShowInstance(data != 0);
   } else if (id == kCommandReused) {
@@ -1407,6 +1433,7 @@ constexpr UINT kHotkeyKeyC = L'C';
 constexpr UINT kHotkeyKeyA = L'A';
 constexpr UINT kHotkeyKeyG = L'G';
 constexpr UINT kHotkeyKeyW = L'W';
+constexpr UINT kHotkeyKeyO = L'O';
 
 struct HotkeyChord {
   UINT key;
@@ -1421,8 +1448,9 @@ constexpr HotkeyChord kHotkeys[] = {
     {kHotkeyKeyA, kHotkeyPick},
     {kHotkeyKeyG, kHotkeyState},
     {kHotkeyKeyW, kHotkeyOne},
+    {kHotkeyKeyO, kHotkeyNoHide},
 };
-constexpr int kHotkeyCount = 8;
+constexpr int kHotkeyCount = 9;
 
 // Only one copy of the app drives Ctrl+Alt+C. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
@@ -1446,13 +1474,12 @@ bool WeOwnTheChord() {
 }
 
 // Every open copy, hidden ones included -- a hidden window is still a window, and it is exactly
-// the one that has to come back. The visibility read comes from the same pass, before anything is
-// touched, so the decision does not change halfway through hiding or showing them.
+// the one that has to come back. Whether it is visible is asked where the answer is needed, in the
+// same pass that decides, so the decision does not change halfway through hiding or showing them.
 //
 // No fixed size on purpose: with a ceiling the copies past it simply vanished from the layout, and
 // the duplicate search went on to place windows on top of the ones it could not see.
 std::vector<HWND> g_instances;
-bool g_anyInstanceVisible = false;
 
 // Ceiling for the drag/push snapshot only, which lives in fixed arrays. Past this many copies a drag
 // stops respecting the ones it did not read; a screen this size cannot really hold that many.
@@ -1460,15 +1487,11 @@ constexpr int kMaxInstances = 64;
 
 void CollectInstances() {
   g_instances.clear();
-  g_anyInstanceVisible = false;
   EnumWindows(
       [](HWND window, LPARAM) -> BOOL {
         wchar_t name[64] = {};
         if (GetClassNameW(window, name, 64) <= 0 || std::wcscmp(name, kWindowClass) != 0) {
           return TRUE;
-        }
-        if (IsWindowVisible(window)) {
-          g_anyInstanceVisible = true;
         }
         g_instances.push_back(window);
         return TRUE;
@@ -1476,15 +1499,42 @@ void CollectInstances() {
       0);
 }
 
+// Whether Ctrl+Alt+C may still hide a copy. This window answers from its own flag; any other one
+// answers over a message, because every window is a process of its own. A peer that does not answer
+// counts as hideable: it is the peer itself that refuses the command, and this only picks which of
+// the two commands the press means.
+bool InstanceMayHide(HWND peer) {
+  if (peer == g_window) {
+    return !g_noHide;
+  }
+  DWORD_PTR answer = 0;
+  if (SendMessageTimeoutW(peer, kAskNoHide, 0, 0, SMTO_ABORTIFHUNG, 300, &answer) && answer == 0) {
+    return false;
+  }
+  return true;
+}
+
+// The direction Ctrl+Alt+C (and the icon) takes. A No ocultable window is visible for ever, so
+// counting it in the raw "any copy visible" test would pin the chord to "hide" and the copies it did
+// hide could never come back.
+bool AnyHideableInstanceVisible() {
+  CollectInstances();
+  for (HWND peer : g_instances) {
+    if (IsWindowVisible(peer) && InstanceMayHide(peer)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Ctrl+Alt+C acts on the whole app: one press hides every copy, the next brings every copy back.
-// The direction comes from what is on screen at that moment -- any copy visible means hide, none
-// visible means show -- so a mixed state repairs itself instead of each window flipping its own.
+// The direction comes from what is on screen at that moment -- any hideable copy visible means hide,
+// none means show -- so a mixed state repairs itself instead of each window flipping its own.
 void ToggleAllInstances() {
   if (!g_window) {
     return;
   }
-  CollectInstances();
-  const UINT command = g_anyInstanceVisible ? kCommandHideAll : kCommandShowAll;
+  const UINT command = AnyHideableInstanceVisible() ? kCommandHideAll : kCommandShowAll;
   for (HWND peer : g_instances) {
     const LPARAM focus = (command == kCommandShowAll && peer == g_window) ? 1 : 0;
     PostMessageW(peer, kHotkeyMessage, command, focus);
@@ -2005,8 +2055,9 @@ void ShowTrayMenu() {
   if (!g_window) {
     return;
   }
-  CollectInstances();
-  const bool anyVisible = g_anyInstanceVisible;
+  // Same direction as the chord, so a No ocultable copy does not keep the menu saying "Ocultar
+  // todas" while everything it could hide is already gone.
+  const bool anyVisible = AnyHideableInstanceVisible();
   HMENU menu = CreatePopupMenu();
   if (!menu) {
     return;
@@ -2063,7 +2114,7 @@ void ApplyTrayMode() {
     // Focus is only taken back when this window was the one in front.
     if (IsWindowVisible(g_window)) {
       const bool wasFocused = GetForegroundWindow() == g_window;
-      HideInstance();
+      HideInstance(true);  // the style cycle, not the chord: the gate would leave the shell behind
       ShowInstance(wasFocused);
     }
   }
@@ -3000,6 +3051,7 @@ void OnBarCommand(const std::wstring& message) {
     case L'P': SetPushOthers(message.size() > 1 && message[1] == L'1'); break;
     case L'Y': SetTrayOnly(message.size() > 1 && message[1] == L'1'); break;
     case L'T': SetKeyRange(std::wcstol(message.c_str() + 1, nullptr, 10)); break;
+    case L'O': SetNoHide(message.size() > 1 && message[1] == L'1'); break;
     // Corners are a property of this window, like the pin: the slider changes the shape and nothing
     // is written anywhere, so it can travel on every step of the drag.
     case L'R': {
@@ -3295,6 +3347,8 @@ struct TinyState {
   int zoom = 0;       // thousandths of the factor, 0 when none was saved
   int pinned = -1;    // 0 or 1; -1 when the file is older and says nothing, so it stays pinned
   int radius = -1;    // 0-100; -1 when the file is older and says nothing, so the window stays square
+  // 0 or 1; -1 when the file is older and says nothing, so the window keeps whatever it answers.
+  int noHide = -1;
   std::wstring container;  // empty in the Default profile, and in every file older than containers
 };
 
@@ -3392,6 +3446,9 @@ bool ReadState(const std::wstring& path, TinyState* state) {
   // Older snapshots say nothing about the corners: the window opens with the rectangle it had.
   const int radius = (int)GetPrivateProfileIntW(kStateSection, L"Radius", (UINT)-1, path.c_str());
   state->radius = (radius >= 0 && radius <= 100) ? radius : -1;
+  // Older snapshots say nothing about hiding: the window keeps its own answer.
+  const int noHide = (int)GetPrivateProfileIntW(kStateSection, L"NoHide", (UINT)-1, path.c_str());
+  state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
   // A snapshot without Container was taken before containers existed, which is the Default profile. A
   // name a folder would reject is folded the way the panel folds what the user types.
   wchar_t container[128] = {};
@@ -3454,6 +3511,10 @@ bool WriteState(const std::wstring& path, const TinyState& state) {
   // ignore the key, and older files without it still open with the shape the window had.
   wsprintfW(value, L"%d", state.radius);
   WritePrivateProfileStringW(kStateSection, L"Radius", value, path.c_str());
+  // Always written, zero included, like the shape: a window that may be hidden says so too, and
+  // older builds simply ignore the key.
+  wsprintfW(value, L"%d", state.noHide != 0 ? 1 : 0);
+  WritePrivateProfileStringW(kStateSection, L"NoHide", value, path.c_str());
   return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
@@ -4278,6 +4339,9 @@ void ApplyState(const TinyState& state) {
   if (state.pinned >= 0) {
     SetPinned(state.pinned != 0);  // the snapshot's pin, not the one this window had
   }
+  if (state.noHide >= 0) {
+    SetNoHide(state.noHide != 0);  // ... and its answer to hiding
+  }
   // The page lives inside the container, so a snapshot taken in another one is loaded by a new
   // engine: it travels as the pending target, the same path the engine already uses when it is
   // recreated -- and the keyed colours above are what that engine is created with.
@@ -4318,6 +4382,7 @@ void SaveState() {
   state.keyRange = g_keyRange;
   state.pinned = g_pinned ? 1 : 0;
   state.radius = g_cornerRadius;
+  state.noHide = g_noHide ? 1 : 0;
   state.container = g_container;  // the copy comes back in the jar it was photographed in
   if (g_controller) {
     double zoom = 1.0;
@@ -4583,6 +4648,11 @@ void OpenNewInstance(const std::wstring& url, bool carryKey) {
     wchar_t corners[16] = {};
     wsprintfW(corners, L" --radius %d", g_cornerRadius);
     arguments += corners;
+  }
+  // A copy is a copy of this window, so it keeps the answer to hiding too; a link opened from it is
+  // a new window and does not.
+  if (carryKey && g_noHide) {
+    arguments += L" --nohide";
   }
   arguments += L" \"" + url + L"\"";
   ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
@@ -5213,6 +5283,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       // Synchronous on purpose: SendMessage hands the answer back to the copy that owns the chord,
       // which is the only one that needs it.
       return g_hiddenByW ? 1 : 0;
+    // ... and the same for Ctrl+Alt+C: 1 when this copy still lets itself be hidden, 0 when it is
+    // No ocultable and must not count towards the chord's direction.
+    case kAskNoHide:
+      return g_noHide ? 0 : 1;
     // ... and the same for the listener, which asks every window before Ctrl+Alt+T opens another one:
     // an unused window is the start bar on screen with no address ever opened in it.
     case kAskPristine:
@@ -5547,6 +5621,9 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
                 L"<label class='inline' title='Solo esta ventana'><span>Esquinas</span>"
                 L"<input type='range' id='tp-corner' min='0' max='100' step='1' value='") +
             corners + L"'><span class='value' id='tp-cornerval'>" + corners + L"</span></label>";
+    // Per window, like the corners: the same flag Ctrl+Alt+O flips.
+    html += std::wstring(L"<label><input type='checkbox' data-on='O1' data-off='O0'") +
+            (g_noHide ? L" checked" : L"") + L"><span>No ocultable</span></label>";
     // The same row the bar's panel has: the machine's menu, and a name typed in its place. Changing it
     // from here reloads the page, because the page is what lives in the container.
     html += std::wstring(L"<label class='cont'><span>Contenedor</span><select id='tp-container'>") +
@@ -5591,6 +5668,7 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   html += L"<div><span class='k'>Ctrl+Alt+Z</span>atr&aacute;s</div>";
   html += L"<div><span class='k'>Ctrl+Alt+C</span>ocultar</div>";
   html += L"<div><span class='k'>Ctrl+Alt+W</span>ocultar una</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+O</span>no ocultable</div>";
   html += L"<div><span class='k'>Ctrl+Alt+A</span>gotero</div>";
   html += L"<div><span class='k'>Ctrl+Alt+X</span>cerrar</div>";
   html += L"<div><span class='k'>Alt+arrastrar</span>mover</div>";
@@ -5851,6 +5929,11 @@ void SetPinned(bool on) {
   }
   g_pinned = on;
   ApplyPinned();
+}
+
+// Ctrl+Alt+O and the Opciones row. Nothing to re-apply: the flag is read where hiding is decided.
+void SetNoHide(bool on) {
+  g_noHide = on;
 }
 // The window moved, resized or came forward: the strip is nailed to its top edge.
 void RepositionStripIfShown() {
@@ -6119,8 +6202,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   WriteUninstallEntry();  // the version Settings shows follows the copy that is installed
   // Options in front of the address, all optional: --place x y width height (the spot a duplicate was
   // given), --key (the colours it had keyed, as the same decimal list the .to files use), --range (its
-  // margin, only when that one was not the app-wide value), --radius (the corners it had, 0-100) and
-  // --container (the profile it runs in, quoted because a name may carry a space).
+  // margin, only when that one was not the app-wide value), --radius (the corners it had, 0-100),
+  // --container (the profile it runs in, quoted because a name may carry a space) and --nohide (it
+  // must stay on screen when the hide chords are pressed).
   std::wstring rest = arguments;
   while (StartsWith(rest, L"--")) {
     const size_t gap = rest.find(L' ');
@@ -6162,6 +6246,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       g_cornerRadius = (int)(value < 0 ? 0 : (value > 100 ? 100 : value));
       const size_t end = rest.find(L' ');
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
+    } else if (option == L"--nohide") {
+      g_noHide = true;  // a duplicate of a window that may not be hidden
     } else if (option == L"--container") {
       // Quoted by whoever sends it, because a container name may carry a space.
       std::wstring name;
@@ -6204,6 +6290,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       }
       if (state.radius >= 0) {
         g_cornerRadius = state.radius;  // ... and with the shape it carries
+      }
+      if (state.noHide >= 0) {
+        g_noHide = state.noHide != 0;  // ... and its answer to hiding
       }
       if (state.keyRange >= 0) {
         UseStateKeyRange(state.keyRange);  // the snapshot's margin, not the app's

@@ -1,5 +1,16 @@
 # Novedades
 
+## 1.1.20 - 2026-12-03
+
+- **Cada ventana puede volverse “No ocultable”.** Se enciende con `Ctrl+Alt+O` o con la casilla del
+  panel de Opciones, y desde entonces `Ctrl+Alt+C`, el icono de la bandeja y `Ctrl+Alt+W` la dejan en
+  pantalla: las demás se ocultan y vuelven como siempre. El sentido de `Ctrl+Alt+C` solo cuenta las
+  ventanas que sí pueden ocultarse, así que las ocultas siguen volviendo a la segunda pulsación
+  aunque la protegida esté siempre visible. Cerrar no cambia: `X`, `Ctrl+Alt+X` y “Salir” la cierran.
+- La propiedad es de la ventana y viaja en el `.to` (campo `NoHide`); un snapshot viejo abre como
+  siempre, y `Ctrl+Alt+D` copia la propiedad, mientras que un enlace abierto con Ctrl+clic nace normal.
+- La versión sube a **1.1.20**.
+
 ## 1.1.19 - 2026-12-03
 
 - **Duplicar ya funciona con la ventana encima de la barra de tareas.** El buscador de hueco medía el
