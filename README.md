@@ -92,8 +92,9 @@ It is a WebView2 profile inside the same data folder, so it costs no extra brows
   profile is named too, with the neutral grey dot.
 - `.to` snapshots remember their container, `Ctrl+Alt+D` duplicates inside the same one, and a
   shortcut can open straight into it: `tinybrowser.exe --container "Work"`.
-- The names live in the `[containers]` section of `tinybrowser.ini`; each container's data is its own
-  folder inside `%LOCALAPPDATA%\tinybrowser`.
+- The names live in `containers.ini` inside `%LOCALAPPDATA%\tinybrowser`, beside the data: updating or
+  uninstalling tiny does not take the list with it, and every copy of the app reads the same one. Each
+  container's data is its own folder in that same place.
 
 ## Colour transparency
 

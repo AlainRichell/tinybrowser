@@ -1,5 +1,24 @@
 # Novedades
 
+## 1.1.19 - 2026-12-03
+
+- **Duplicar ya funciona con la ventana encima de la barra de tareas.** El buscador de hueco medía el
+  espacio libre del monitor descontando la barra, y una ventana que se metía en esa franja arrastraba
+  ese alto a los huecos de los lados: los descartaba a todos aunque hubiera monitor de sobra, así que
+  no abría nada —ni con `Ctrl+Alt+D` ni con Ctrl+clic en un enlace, que comparten esa búsqueda—. Ahora
+  el espacio disponible es el monitor completo; la barra de tareas no entra en ninguna cuenta.
+- La versión sube a **1.1.19**.
+
+## 1.1.18 - 2026-11-28
+
+- **Los contenedores ya no se pierden al actualizar.** La lista del menú vivía en `tinybrowser.ini`,
+  al lado del exe: correr desde otra copia (el build del repo, una copia en una USB) o desinstalar la
+  borraba, mientras los perfiles quedaban en la carpeta de datos. Ahora vive en `containers.ini`, junto
+  a esos perfiles, así que actualizar o desinstalar no la toca y todas las copias leen la misma. La
+  primera vez arma el archivo con lo que hubiera en el `.ini` viejo y con los perfiles que ya existan
+  en disco, así una lista perdida se rehace sola. Los nombres se guardan en Unicode, con acentos.
+- La versión sube a **1.1.18**.
+
 ## 1.1.17 - 2026-11-28
 
 - **Cerrar una ventana ya no puede colgar las demás.** El cierre desmontaba los motores dentro de

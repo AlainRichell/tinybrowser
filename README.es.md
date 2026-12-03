@@ -214,8 +214,9 @@ nada que migrar.
   Default no muestra nada.
 - El `.to` guarda el contenedor y `Ctrl+Alt+D` duplica dentro del mismo. Desde un acceso directo sirve
   `tiny.exe --container "Trabajo"`, con o sin dirección detrás.
-- Los nombres viven en la sección `[containers]` de `tinybrowser.ini`. Los datos de cada contenedor son
-  su propia carpeta dentro de `%LOCALAPPDATA%\tinybrowser`: quitar la fila del `.ini` sólo lo saca del
+- Los nombres viven en `containers.ini`, dentro de `%LOCALAPPDATA%\tinybrowser` y al lado de los datos:
+  actualizar o desinstalar tiny no se lleva la lista, y todas las copias leen la misma. Los datos de
+  cada contenedor son su propia carpeta en ese mismo lugar: quitar la fila del `.ini` sólo lo saca del
   menú.
 
 ### Esquinas de la ventana

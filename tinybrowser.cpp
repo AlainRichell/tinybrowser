@@ -108,6 +108,9 @@ constexpr UINT kTrayId = 1;  // one icon per window handle, and this app has one
 
 // The switches are kept in a file next to the exe so every copy starts with the same answers.
 constexpr wchar_t kSettingsFile[] = L"tinybrowser.ini";
+// The containers are the one thing here that is not a switch: the list names data that lives in the
+// user's folder, so it lives there too, beside the profiles it describes.
+constexpr wchar_t kContainersFile[] = L"containers.ini";
 constexpr wchar_t kSettingsSection[] = L"options";
 // The containers the machine has opened, one key each, in the order the menu shows them. The profile
 // itself lives in its folder; this section is only the menu, because WebView2 cannot list profiles.
@@ -1641,26 +1644,140 @@ bool SameContainer(const std::wstring& left, const std::wstring& right) {
   return lstrcmpiW(left.c_str(), right.c_str()) == 0;
 }
 
-// The menu lives in the options file because WebView2 cannot list its profiles: a name is opened or
-// created by the first engine that asks for it, so the file is only what the panel shows.
+// The list of containers names data, not the program: it lives beside the profiles it describes, so
+// updating tiny -- which only copies the exe -- or uninstalling it -- which only takes the install
+// folder away -- cannot lose it, and every copy of the app (the installed one, a copy on a stick, the
+// build in this repository) reads the same list.
+std::wstring ContainersPath() {
+  const std::wstring folder = UserDataFolder();  // creates the folder if it is not there
+  return folder.empty() ? std::wstring() : folder + L"\\" + kContainersFile;
+}
+
+// A name typed into the panel is remembered as typed; the folder is what the engine creates for it,
+// "WV2Profile_" plus the name. That is also how a list that was lost gets rebuilt from the profiles
+// themselves. Only folders whose tail comes back unchanged are offered: a recovered name the engine
+// would put in another folder would open an empty profile instead of the one on disk.
+void AddContainersOnDisk(std::vector<std::wstring>* names) {
+  const std::wstring folder = UserDataFolder();
+  if (folder.empty()) {
+    return;
+  }
+  WIN32_FIND_DATAW entry = {};
+  HANDLE find = FindFirstFileW((folder + L"\\EBWebView\\WV2Profile_*").c_str(), &entry);
+  if (find == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  constexpr size_t kPrefix = 11;  // "WV2Profile_"
+  std::vector<std::wstring> found;
+  do {
+    if (!(entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+      continue;
+    }
+    const std::wstring folderName(entry.cFileName);
+    if (folderName.size() <= kPrefix) {
+      continue;
+    }
+    const std::wstring tail = folderName.substr(kPrefix);
+    const std::wstring name = SanitiseContainerName(tail);
+    if (name.empty()) {
+      continue;
+    }
+    std::wstring folded = name;
+    CharLowerBuffW(&folded[0], (DWORD)folded.size());
+    if (folded != tail) {
+      continue;  // a folder this engine would not open under that same name
+    }
+    bool listed = false;
+    for (const std::wstring& had : *names) {
+      listed = listed || SameContainer(had, name);
+    }
+    for (const std::wstring& had : found) {
+      listed = listed || SameContainer(had, name);
+    }
+    if (!listed) {
+      found.push_back(name);
+    }
+  } while (FindNextFileW(find, &entry));
+  FindClose(find);
+  std::sort(found.begin(), found.end(), [](const std::wstring& a, const std::wstring& b) {
+    return lstrcmpiW(a.c_str(), b.c_str()) < 0;
+  });
+  names->insert(names->end(), found.begin(), found.end());
+}
+
+// An INI that begins with a BOM is kept in Unicode by the profile API, and a container name is text
+// the user typed: without it, anything outside the local code page comes back as question marks.
+void CreateContainersFile(const std::wstring& path) {
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return;  // another copy got there first; the write that follows tells the story
+  }
+  const unsigned char bom[] = {0xFF, 0xFE};
+  DWORD written = 0;
+  WriteFile(file, bom, sizeof(bom), &written, nullptr);
+  CloseHandle(file);
+}
+
+// The list used to live in the options file, next to the exe, so updating from another copy or
+// uninstalling took it away while the profiles stayed on disk. This builds the new file once: the rows
+// the old section still has, plus the profiles already on disk -- the folders are what exists, and a
+// list that was lost that way comes back instead of hiding data. From then on the file is the menu, so
+// removing a row still only takes it out of the menu, as it always did.
+void MigrateContainersOnce() {
+  const std::wstring path = ContainersPath();
+  if (path.empty() || FileExists(path)) {
+    return;
+  }
+  std::vector<std::wstring> names;
+  wchar_t settings[MAX_PATH] = {};
+  SettingsPath(settings);
+  if (settings[0]) {
+    wchar_t section[8192] = {};
+    const DWORD copied =
+        GetPrivateProfileSectionW(kContainersSection, section, ARRAYSIZE(section), settings);
+    if (copied != 0) {
+      for (const wchar_t* at = section; *at; at += std::wcslen(at) + 1) {
+        const std::wstring line(at);
+        const std::wstring name = SanitiseContainerName(line.substr(0, line.find(L'=')));
+        if (!name.empty()) {
+          names.push_back(name);
+        }
+      }
+    }
+  }
+  AddContainersOnDisk(&names);
+  if (names.empty()) {
+    return;  // nothing to carry over: the file appears with the first container
+  }
+  CreateContainersFile(path);
+  for (const std::wstring& name : names) {
+    WritePrivateProfileStringW(kContainersSection, name.c_str(), L"1", path.c_str());
+  }
+}
+
 std::vector<std::wstring> ReadContainers() {
   std::vector<std::wstring> names;
-  wchar_t path[MAX_PATH] = {};
-  SettingsPath(path);
-  if (!path[0]) {
-    return names;
-  }
-  wchar_t section[8192] = {};
-  const DWORD copied =
-      GetPrivateProfileSectionW(kContainersSection, section, ARRAYSIZE(section), path);
-  if (copied == 0) {
-    return names;
-  }
-  for (const wchar_t* at = section; *at; at += std::wcslen(at) + 1) {
-    const std::wstring line(at);
-    const std::wstring name = SanitiseContainerName(line.substr(0, line.find(L'=')));
-    if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end()) {
-      names.push_back(name);
+  const std::wstring path = ContainersPath();
+  if (!path.empty()) {
+    wchar_t section[8192] = {};
+    const DWORD copied =
+        GetPrivateProfileSectionW(kContainersSection, section, ARRAYSIZE(section), path.c_str());
+    if (copied != 0) {
+      for (const wchar_t* at = section; *at; at += std::wcslen(at) + 1) {
+        const std::wstring line(at);
+        const std::wstring name = SanitiseContainerName(line.substr(0, line.find(L'=')));
+        if (name.empty()) {
+          continue;
+        }
+        bool listed = false;
+        for (const std::wstring& had : names) {
+          listed = listed || SameContainer(had, name);
+        }
+        if (!listed) {
+          names.push_back(name);
+        }
+      }
     }
   }
   return names;
@@ -1671,12 +1788,14 @@ void RememberContainer(const std::wstring& name) {
   if (name.empty()) {
     return;
   }
-  wchar_t path[MAX_PATH] = {};
-  SettingsPath(path);
-  if (!path[0]) {
+  const std::wstring path = ContainersPath();
+  if (path.empty()) {
     return;
   }
-  WritePrivateProfileStringW(kContainersSection, name.c_str(), L"1", path);
+  if (!FileExists(path)) {
+    CreateContainersFile(path);
+  }
+  WritePrivateProfileStringW(kContainersSection, name.c_str(), L"1", path.c_str());
 }
 
 // Firefox gives each container a colour, and the dot beside the name is how a window says which jar
@@ -4268,13 +4387,14 @@ long long Area(const RECT& rect) {
   return (long long)(rect.right - rect.left) * (long long)(rect.bottom - rect.top);
 }
 
-// A duplicate is born on the screen, not under the taskbar: only the free area of the monitor the
-// spot lands on counts as room.
-RECT WorkAreaNear(const POINT& point) {
+// A duplicate is born on the screen: the taskbar is not part of tiny's arithmetic, so the whole
+// monitor the spot lands on counts as room -- a window dragged over the taskbar still has its sides
+// free, and refusing every side there opens nothing at all.
+RECT MonitorAreaNear(const POINT& point) {
   MONITORINFO info = {};
   info.cbSize = sizeof(info);
   if (GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &info)) {
-    return info.rcWork;
+    return info.rcMonitor;
   }
   RECT desktop = {};
   DesktopBounds(&desktop);
@@ -4351,9 +4471,9 @@ bool FindDuplicateSpot(RECT* spot, int gap) {
       const RECT& candidate = sides[side];
       const POINT middle = {(candidate.left + candidate.right) / 2,
                             (candidate.top + candidate.bottom) / 2};
-      const RECT work = WorkAreaNear(middle);
-      if (candidate.left < work.left || candidate.top < work.top ||
-          candidate.right > work.right || candidate.bottom > work.bottom) {
+      const RECT area = MonitorAreaNear(middle);
+      if (candidate.left < area.left || candidate.top < area.top ||
+          candidate.right > area.right || candidate.bottom > area.bottom) {
         continue;  // off the screen: no space on that side
       }
       bool blocked = false;
@@ -5990,6 +6110,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
     return RunListener();
   }
   LoadSettings();
+  // The container list moved to the user's data folder: import the rows the old options file still
+  // has before anything reads the list or adds to it.
+  MigrateContainersOnce();
   // The association records the path of the exe that wrote it, so it is restated on every start:
   // after moving the exe, double-clicking one of those files still opens this build.
   EnsureAssociation();
