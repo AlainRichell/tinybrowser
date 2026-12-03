@@ -14,6 +14,7 @@
 #include <d3d11.h>
 #include <dcomp.h>
 #include <objbase.h>
+#include <ole2.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -584,6 +585,102 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
   // page is never told about -- and it knows where the corners reach; the page's own version of that
   // sum could disagree and fight it.
   window.__tinybrowserSetEdge = function (edge) { cursorEdge = edge || ""; applyCursor(); };
+)JS" LR"JS(
+  // The rounded corners: a composition window cannot carry a window region, so the page clips itself
+  // with the same superellipse, in its own pixels. A CSS clip is rasterized with antialiasing -- that
+  // is the whole point: the edge stops being a staircase.
+  var cornerRadius = 0, cornerCap = 0, cornerStyle = null;
+  var cornerLastX = -1, cornerLastY = -1, cornerLastW = -1, cornerLastH = -1, cornerLastR = -1;
+  function cornerDraw() {
+    var html = document.documentElement;
+    var w = window.innerWidth, h = window.innerHeight;
+    var r = Math.min(cornerRadius, Math.min(w, h) / 2);
+    if (cornerCap > 0 && r > cornerCap) { r = cornerCap; }
+    // The root's clip is laid out in the document, so the viewport's own corners are where the page
+    // is scrolled to right now.
+    var sx = window.scrollX || 0, sy = window.scrollY || 0;
+    if (sx === cornerLastX && sy === cornerLastY && w === cornerLastW && h === cornerLastH &&
+        r === cornerLastR) {
+      return;
+    }
+    cornerLastX = sx; cornerLastY = sy; cornerLastW = w; cornerLastH = h; cornerLastR = r;
+    if (r < 1 || !w || !h) {
+      html.style.clipPath = "";
+      return;
+    }
+    var n = 5, steps = 48, half = Math.PI / 2, pts = [];
+    function arc(cx, cy, dx, dy, t0, t1) {
+      for (var i = 0; i <= steps; i++) {
+        var t = t0 + (t1 - t0) * i / steps;
+        var c = Math.max(0, Math.cos(t)), s = Math.max(0, Math.sin(t));
+        pts.push((sx + cx + dx * r * Math.pow(c, 2 / n)).toFixed(2) + "px " +
+                 (sy + cy + dy * r * Math.pow(s, 2 / n)).toFixed(2) + "px");
+      }
+    }
+    arc(r, r, -1, -1, 0, half);
+    arc(w - r, r, 1, -1, half, 0);
+    arc(w - r, h - r, 1, 1, 0, half);
+    arc(r, h - r, -1, 1, half, 0);
+    html.style.clipPath = "polygon(" + pts.join(",") + ")";
+  }
+  // The page's background has to be painted from inside the root: the background CSS propagates to
+  // the canvas, which WebView2 paints outside the root's clip, and it would fill the corners with its
+  // colour (measured: a white page kept square white corners). The backdrop element copies whatever
+  // background the page had and the canvas is left transparent.
+  var cornerBack = null;
+  function cornerBackdrop() {
+    var html = document.documentElement, body = document.body;
+    if (!body || cornerBack) { return; }
+    function clear(c) { return !c || c === "transparent" || /rgba\(0, 0, 0, 0\)/.test(c); }
+    var hs = window.getComputedStyle(html), bs = window.getComputedStyle(body);
+    var source = (!clear(hs.backgroundColor) || hs.backgroundImage !== "none") ? hs : bs;
+    var painted = !clear(source.backgroundColor) || source.backgroundImage !== "none";
+    var back = document.createElement("div");
+    back.id = "tiny-corner-backdrop";
+    var css = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:-1;pointer-events:none;" +
+              "background-color:" + (clear(source.backgroundColor) ? "transparent" : source.backgroundColor) + ";";
+    if (source.backgroundImage !== "none") {
+      css += "background-image:" + source.backgroundImage + ";background-size:" + source.backgroundSize +
+             ";background-position:" + source.backgroundPosition +
+             ";background-repeat:" + source.backgroundRepeat + ";background-attachment:fixed;";
+    }
+    if (!painted) { css += "background-color:#0f141b;"; }  // what the engine used to paint behind
+    back.style.cssText = css;
+    body.insertBefore(back, body.firstChild);  // inside body: the colour key can still filter it
+    html.style.background = "none";
+    body.style.background = "none";
+    cornerBack = back;
+  }
+  // A scrollbar is painted outside the root's clip and would square the right corners, so a rounded
+  // window keeps it out of sight; the wheel and the keys still scroll the page.
+  function cornerScrollbar(on) {
+    if (on) {
+      if (!cornerStyle) {
+        cornerStyle = document.createElement("style");
+        cornerStyle.id = "tiny-corner-scroll";
+      }
+      if (!cornerStyle.isConnected) { document.documentElement.appendChild(cornerStyle); }
+      var css = "html{scrollbar-width:none !important}" +
+                "html::-webkit-scrollbar,html ::-webkit-scrollbar{width:0 !important;" +
+                "height:0 !important;display:none !important}";
+      if (cornerStyle.textContent !== css) { cornerStyle.textContent = css; }
+    } else if (cornerStyle) {
+      cornerStyle.remove();
+    }
+  }
+  window.__tinybrowserCorner = function (radius, cap) {
+    cornerRadius = radius || 0;
+    cornerCap = cap || 0;
+    cornerScrollbar(cornerRadius > 0);
+    cornerBackdrop();
+    cornerLastR = -1;  // the radius changed: draw even if the window did not move
+    cornerDraw();
+  };
+  window.addEventListener("resize", cornerDraw);
+  document.addEventListener("scroll", cornerDraw, true);
+  // As soon as the document is styled: the backdrop must be in place before the page shows through
+  // a transparent window.
+  document.addEventListener("DOMContentLoaded", cornerBackdrop);
 })();)JS";
 
 std::wstring Trim(const std::wstring& text) {
@@ -790,92 +887,20 @@ int CornerRadiusPx() {
 // rounded corners are approximated with. Two is an ellipse; the higher the exponent, the fuller and
 // tighter the corner looks, and the corner size stays the same at any exponent because a and b do.
 constexpr double kCornerExponent = 5.0;
-// Points per corner: enough for the polygon to stay a fraction of a pixel off the true curve at any
-// size this window can take, and the region is only rebuilt when the size or the radius changes.
-constexpr int kCornerSteps = 48;
 
-// One corner of the superellipse, in the parametric form x = cx + sx * a * cos^(2/n)(t),
-// y = cy + sy * b * sin^(2/n)(t). The sign pair picks the quadrant and the t range picks the
-// direction, so the four calls below walk the outline clockwise without repeating a point.
-void CornerArcPoints(std::vector<POINT>* points, int centreX, int centreY, int a, int b, int signX,
-                     int signY, double from, double to) {
-  for (int i = 0; i <= kCornerSteps; ++i) {
-    const double t = from + (to - from) * i / kCornerSteps;
-    const double c = std::cos(t);
-    const double s = std::sin(t);
-    const double x = centreX + signX * a * std::pow(c > 0.0 ? c : 0.0, 2.0 / kCornerExponent);
-    const double y = centreY + signY * b * std::pow(s > 0.0 ? s : 0.0, 2.0 / kCornerExponent);
-    POINT point = {static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))};
-    points->push_back(point);
-  }
-}
-
-// The window's shape: a rectangle with the four corners cut from that superellipse. The rectangle is
-// the client rect exactly. One pixel of extra width or height (what the old round-rect call carried)
-// shifts the two far corners, and on a curve this flat a one-pixel shift reads as a corner that
-// starts further along one side than the other -- the top-right and bottom-left ones, the visible
-// pair that gave it away.
-HRGN CreateSquircleRgn(int width, int height, int radius) {
-  const int right = width;
-  const int bottom = height;
-  std::vector<POINT> points;
-  points.reserve(4 * (kCornerSteps + 1));
-  constexpr double kHalfPi = 1.5707963267948966;
-  CornerArcPoints(&points, radius, radius, radius, radius, -1, -1, 0.0, kHalfPi);
-  CornerArcPoints(&points, right - radius, radius, radius, radius, 1, -1, kHalfPi, 0.0);
-  CornerArcPoints(&points, right - radius, bottom - radius, radius, radius, 1, 1, 0.0, kHalfPi);
-  CornerArcPoints(&points, radius, bottom - radius, radius, radius, -1, 1, kHalfPi, 0.0);
-  return CreatePolygonRgn(points.data(), static_cast<int>(points.size()), WINDING);
-}
-
-// The window's shape, in window coordinates: the whole rectangle at 0, a superellipse-cornered
-// rectangle after.
-// The system owns the region once SetWindowRgn takes it, so it is never deleted here. The last shape
-// is remembered: a resize redraws the same region many times, and SetWindowRgn invalidates the whole
-// window even when the answer has not changed.
-bool g_hasCornerRegion = false;
-int g_cornerRegionRadius = 0;
-int g_cornerRegionWidth = 0;
-int g_cornerRegionHeight = 0;
-
-void ApplyCornerRegion() {
-  if (!g_window) {
+// The rounded shape lives in the page, not in the window: a composition-hosted window has no surface
+// a region could cut, and a CSS clip is the only shape here that the rasterizer antialiases. The page
+// gets the same superellipse, in its own pixels, and draws it around the viewport.
+void ApplyPageCorner() {
+  if (!g_webview) {
     return;
   }
-  // The common case is a square window: nothing to measure and nothing to clear.
-  if (g_cornerRadius <= 0 && !g_hasCornerRegion) {
-    return;
-  }
-  RECT client = {};
-  if (!GetClientRect(g_window, &client)) {
-    return;
-  }
-  const int width = client.right - client.left;
-  const int height = client.bottom - client.top;
-  const int radius = CornerRadiusPx();
-  if (radius <= 0) {
-    if (g_hasCornerRegion) {
-      SetWindowRgn(g_window, nullptr, TRUE);
-      g_hasCornerRegion = false;
-    }
-    return;
-  }
-  if (g_hasCornerRegion && radius == g_cornerRegionRadius && width == g_cornerRegionWidth &&
-      height == g_cornerRegionHeight) {
-    return;
-  }
-  HRGN region = CreateSquircleRgn(width, height, radius);
-  if (!region) {
-    return;
-  }
-  if (SetWindowRgn(g_window, region, TRUE)) {
-    g_hasCornerRegion = true;
-    g_cornerRegionRadius = radius;
-    g_cornerRegionWidth = width;
-    g_cornerRegionHeight = height;
-  } else {
-    DeleteObject(region);  // the system did not take it
-  }
+  wchar_t script[128] = {};
+  const int cap = g_showingBar ? kBarCornerMax : 0;
+  StringCchPrintfW(script, ARRAYSIZE(script),
+                   L"window.__tinybrowserCorner&&window.__tinybrowserCorner(%d,%d)",
+                   g_cornerRadius, cap);
+  g_webview->ExecuteScript(script, nullptr);
 }
 
 void ShowBar() {
@@ -930,7 +955,6 @@ void ShowBar() {
   g_showingBar = true;
   ResetFit();
   ResizeIfCanonical(kBarWidth, kBarHeight);
-  ApplyCornerRegion();  // the bar's own shape, capped so its controls stay inside
   if (g_controller) {
     g_controller->put_ZoomFactor(1.0);  // the bar page is sized for the raw window
   }
@@ -952,7 +976,6 @@ void Navigate(const std::wstring& target) {
   ResetFit();
   SetPageZoomControl(true);
   ResizeIfCanonical(kWidth, kHeight);  // a page needs the room
-  ApplyCornerRegion();                 // ... and the window's full shape, without the bar's cap
   g_webview->Navigate(url.c_str());
 }
 
@@ -1224,26 +1247,21 @@ void RunColourKey() {
   g_webview->ExecuteScript(script.c_str(), nullptr);
 }
 
-void SwitchEngineMode();  // recrea el motor al activar o quitar la transparencia
+void ClearColourKey();
 
+// Keying a colour only hides it in the page: the window is already composition-hosted, so there is
+// no hosting to switch and the page is not reloaded.
 void ClearColourKey() {
-  const bool wasKeyed = !g_keyColours.empty();
   g_keyColours.clear();
-  if (wasKeyed) {
-    SwitchEngineMode();  // sin colores vuelve el hosting con ventana
-    return;
-  }
   if (g_webview) {
     g_webview->ExecuteScript(
         L"if (window.__tinyKeyRestore) { window.__tinyKeyRestore(); }", nullptr);
   }
-  SetEngineBackground(false);
 }
 
 // A second pickup adds to the key instead of replacing it, and picking a colour that is already
 // keyed takes it out: that is the only way to drop one without clearing the others.
 void ApplyColourKey(COLORREF colour) {
-  const bool wasEmpty = g_keyColours.empty();
   const auto known = std::find(g_keyColours.begin(), g_keyColours.end(), colour);
   if (known != g_keyColours.end()) {
     g_keyColours.erase(known);
@@ -1254,11 +1272,6 @@ void ApplyColourKey(COLORREF colour) {
     ClearColourKey();
     return;
   }
-  if (wasEmpty) {
-    SwitchEngineMode();  // la transparencia necesita composicion: se recrea y recarga
-    return;
-  }
-  SetEngineBackground(true);
   RunColourKey();
 }
 
@@ -1299,7 +1312,6 @@ void TogglePicking() {
   // cursor moved by something else would leave the preview showing an old colour.
   SetTimer(g_window, kPickTimer, 40, nullptr);
 }
-void SwitchEngineMode();        // recrea el motor al activar o quitar la transparencia
 void LoadSettings();            // defined with the other instance-wide helpers below
 void ApplyTrayMode();           // the icon follows this copy and the app-wide switch
 void UpdateTrayTip();
@@ -3113,7 +3125,7 @@ void OnBarCommand(const std::wstring& message) {
     case L'R': {
       const long pixels = std::wcstol(message.c_str() + 1, nullptr, 10);
       g_cornerRadius = (int)(pixels < 0 ? 0 : (pixels > kCornerMax ? kCornerMax : pixels));
-      ApplyCornerRegion();
+      ApplyPageCorner();
       break;
     }
     case L'Q': SetStripStays(message.size() > 1 && message[1] == L'1'); break;
@@ -4385,13 +4397,12 @@ void ApplyState(const TinyState& state) {
   }
   if (state.radius >= 0) {
     g_cornerRadius = state.radius;  // the shape is part of what the file froze
-    ApplyCornerRegion();
+    ApplyPageCorner();
   }
   if (state.keyRange >= 0) {
     UseStateKeyRange(state.keyRange);
   }
   g_keyColours = state.keyColours;
-  SetEngineBackground(!g_keyColours.empty());
   if (state.pinned >= 0) {
     SetPinned(state.pinned != 0);  // the snapshot's pin, not the one this window had
   }
@@ -4782,6 +4793,85 @@ bool CreateD3DDevice(ComPtr<ID3D11Device>* device) {
   return false;
 }
 
+// A composition-hosted engine paints into the host's visual tree and has no window of its own: the
+// OLE drop target is the host's job. The windowed controller registers its own, which is why drag and
+// drop worked there and silently stopped working in composition -- these four calls are the whole
+// bridge, and without them the engine rejects every file dragged onto the window.
+class DropTarget : public IDropTarget {
+ public:
+  explicit DropTarget(HWND window) : window_(window) {}
+
+  void SetController(ICoreWebView2CompositionController* composition) {
+    controller_.Reset();
+    if (composition) {
+      composition->QueryInterface(IID_PPV_ARGS(&controller_));
+    }
+  }
+
+  // IUnknown: OLE's registration and the window both hold this object.
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
+    if (!out) {
+      return E_POINTER;
+    }
+    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
+      *out = static_cast<IDropTarget*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *out = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&references_); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG left = InterlockedDecrement(&references_);
+    if (left == 0) {
+      delete this;
+    }
+    return (ULONG)left;
+  }
+
+  // IDropTarget: points arrive in screen coordinates and the engine wants them in the window's.
+  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD keys, POINTL at,
+                                      DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->DragEnter(data, keys, point, effect);
+  }
+  HRESULT STDMETHODCALLTYPE DragOver(DWORD keys, POINTL at, DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->DragOver(keys, point, effect);
+  }
+  HRESULT STDMETHODCALLTYPE DragLeave() override {
+    return controller_ ? controller_->DragLeave() : S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD keys, POINTL at, DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->Drop(data, keys, point, effect);
+  }
+
+ private:
+  POINT ClientPoint(POINTL at) const {
+    POINT point = {at.x, at.y};
+    ScreenToClient(window_, &point);
+    return point;
+  }
+
+  HWND window_ = nullptr;
+  LONG references_ = 1;
+  ComPtr<ICoreWebView2CompositionController3> controller_;
+};
+
+// Registered once, on the window itself; the controller it forwards to changes with the engine.
+ComPtr<DropTarget> g_dropTarget;
+
 // Builds the tree the engine paints into. Every step reports its own failing call: a silent
 // failure here is a window that shows nothing at all, which is impossible to diagnose from outside.
 // It is shared by the window and by the floating strip, which is a second engine with a tree of its
@@ -4858,6 +4948,9 @@ void AttachWebView() {
       PostMessageW(g_window, WM_CLOSE, 0, 0);
       return;
     }
+    if (g_dropTarget) {
+      g_dropTarget->SetController(g_composition.Get());  // the OLE bridge forwards here
+    }
     EventRegistrationToken cursorToken = {};
     g_composition->add_CursorChanged(
         Callback<ICoreWebView2CursorChangedEventHandler>(
@@ -4871,8 +4964,10 @@ void AttachWebView() {
             .Get(),
         &cursorToken);
   }
-  // Con ventana el fondo transparente no hace nada: siempre opaco.
-  SetEngineBackground(g_composition && !g_keyColours.empty());
+  // The window is composition-hosted, so the engine's own background is transparent: what shows
+  // through is the desktop, at the keyed pixels and at the rounded corners. A page that paints no
+  // background gets the dark one from the page script, which is what this used to be.
+  SetEngineBackground(true);
   g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 
   EventRegistrationToken messageToken = {};
@@ -4936,6 +5031,7 @@ void AttachWebView() {
               g_pagePanel.clear();
             }
             RunColourKey();  // un documento nuevo empieza sin filtro
+            ApplyPageCorner();  // ... y sin esquinas: el recorte vive en el documento
             StartFit();
             if (g_restoreZoom > 0.0 && g_controller) {
               // El zoom que tenia la pagina antes de recrear el motor: el ajuste lo recalcula
@@ -5012,34 +5108,6 @@ void CreateWebView() {
               }
               g_controllerOptions = options;  // the create call below reads it after this returns
             }
-            if (g_keyColours.empty()) {
-              // Hosting con ventana: el motor crea su propia ventana hija y recibe el raton, el
-              // teclado y los arrastres de archivos sin intermediarios. Es el modo normal.
-              const ComPtr<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> ready =
-                  Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                      [](HRESULT controllerResult,
-                         ICoreWebView2Controller* controller) -> HRESULT {
-                        if (FAILED(controllerResult) || !controller) {
-                          ReportFailure(L"CreateCoreWebView2Controller", controllerResult);
-                          PostMessageW(g_window, WM_CLOSE, 0, 0);
-                          return S_OK;
-                        }
-                        g_controller = controller;
-                        AttachWebView();
-                        return S_OK;
-                      });
-              // Both hostings take the same options: a container that works in the plain window and
-              // not in the keyed one is the classic half-done switch in this file.
-              const HRESULT created =
-                  options ? environment10->CreateCoreWebView2ControllerWithOptions(
-                                g_window, options.Get(), ready.Get())
-                          : environment->CreateCoreWebView2Controller(g_window, ready.Get());
-              if (FAILED(created)) {
-                ReportFailure(L"CreateCoreWebView2Controller", created);
-                PostMessageW(g_window, WM_CLOSE, 0, 0);
-              }
-              return S_OK;
-            }
 
             ComPtr<ICoreWebView2Environment3> environment3;
             if (FAILED(environment->QueryInterface(IID_PPV_ARGS(&environment3))) || !environment3) {
@@ -5094,32 +5162,12 @@ void CreateWebView() {
   }
 }
 
-// El estilo de la ventana acompana al motor: la transparencia necesita una ventana sin superficie
-// propia y el modo normal necesita lo contrario. Windows lee el estilo al mostrar la ventana, asi
-// que el cambio en caliente lleva un ciclo de ocultar/mostrar.
-void ApplyEngineStyle() {
-  if (!g_window) {
-    return;
-  }
-  const LONG_PTR style = GetWindowLongPtrW(g_window, GWL_EXSTYLE);
-  const LONG_PTR wanted = g_keyColours.empty() ? (style & ~WS_EX_NOREDIRECTIONBITMAP)
-                                               : (style | WS_EX_NOREDIRECTIONBITMAP);
-  if (wanted == style) {
-    return;
-  }
-  SetWindowLongPtrW(g_window, GWL_EXSTYLE, wanted);
-  if (IsWindowVisible(g_window)) {
-    ShowWindow(g_window, SW_HIDE);
-    ShowWindow(g_window, SW_SHOWNOACTIVATE);
-  }
-  // A new surface keeps the window's shape: the region is not part of the style, but this is the
-  // moment the engine is about to be replaced and the cheapest place to restate it.
-  ApplyCornerRegion();
-}
-
-// The engine lives inside the window: replacing it -- another hosting mode, another container -- is
-// closing this one and creating the next, which loads whatever g_pendingTarget carries.
+// The engine lives inside the window: replacing it -- another container -- is closing this one and
+// creating the next, which loads whatever g_pendingTarget carries.
 void TeardownEngine() {
+  if (g_dropTarget) {
+    g_dropTarget->SetController(nullptr);  // the controller dies with the engine
+  }
   g_webview.Reset();
   if (g_controller) {
     g_controller->Close();
@@ -5130,21 +5178,6 @@ void TeardownEngine() {
   g_dcompTarget.Reset();
   g_dcompDevice.Reset();
   g_pageCursor = nullptr;
-  ApplyEngineStyle();
-}
-
-// Cambiar de hosting es destruir el motor y crear el otro: la pagina vive dentro del motor, asi que
-// se recarga. La ventana no se toca (sitio y tamano se quedan) y el zoom de la pagina se conserva.
-void SwitchEngineMode() {
-  if (!g_window || !g_controller) {
-    return;
-  }
-  g_controller->get_ZoomFactor(&g_restoreZoom);
-  g_pendingTarget = g_url;
-  g_pendingSet = true;
-  g_documents = 0;  // a new engine starts with no history behind it
-  TeardownEngine();
-  CreateWebView();
 }
 
 // Another container is another profile: the page lives inside the engine, so it is closed and opened
@@ -5264,8 +5297,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
   switch (message) {
     case WM_ERASEBKGND:
       return 1;  // nothing of our own to paint: the composition is the window
+    case WM_NCHITTEST: {
+      // There is no window region any more: the shape lives in the page, so a press on a clipped
+      // corner belongs to whatever is behind the window.
+      POINT at = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      if (!InsideWindow(at)) {
+        return HTTRANSPARENT;
+      }
+      break;
+    }
     case WM_SIZE: {
-      ApplyCornerRegion();  // the percentage is of the shorter side, so every new size reshapes it
       if (g_controller) {
         RECT bounds = {};
         GetClientRect(window, &bounds);
@@ -5407,6 +5448,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       // A destroy that did not come through BeginClose (Windows ending the session) still has to take
       // the engines down here; the flags and the guards work the same way on this path.
       g_closing = true;
+      RevokeDragDrop(window);
+      g_dropTarget.Reset();
       DestroyStrip();  // the second engine goes with the window it belongs to
       g_heldTrayIcon = RemoveTrayIcon();
       g_webview.Reset();
@@ -6372,6 +6415,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   if (FAILED(com)) {
     return 1;
   }
+  OleInitialize(nullptr);  // the drop target is OLE, not plain COM; a failure only costs drag and drop
 
   const HICON iconBig = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(kIconId), IMAGE_ICON,
                                           GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
@@ -6412,13 +6456,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   // tree, alpha included. Without this the page could never be see-through to the desktop.
   // WS_EX_TOOLWINDOW is what keeps the button out of the taskbar (and out of Alt+Tab): the same
   // window, the same engine, only without a shell entry of its own.
-  // La transparencia necesita una ventana sin superficie propia (lo que se ve es el arbol de
-  // composicion); el modo normal no, porque el motor pinta en su ventana hija.
+  // La ventana se compone del arbol de DirectComposition en todos los casos: es lo que permite que
+  // la pagina dibuje sus esquinas con alfa -- y el drag and drop de archivos llega por el IDropTarget
+  // del host, que reenvia al motor.
   // A .to can open unpinned: then the window is born as a normal window, with its taskbar button.
   const bool toolWindow = g_pinned && g_trayOnly;
   const DWORD exStyle = (g_pinned ? WS_EX_TOPMOST : WS_EX_APPWINDOW) |
-                        (toolWindow ? WS_EX_TOOLWINDOW : 0) |
-                        (g_keyColours.empty() ? 0 : WS_EX_NOREDIRECTIONBITMAP);
+                        (toolWindow ? WS_EX_TOOLWINDOW : 0) | WS_EX_NOREDIRECTIONBITMAP;
   g_window = CreateWindowExW(
       exStyle, kWindowClass, kTitle, WS_POPUP,
       x, y, width, height,
@@ -6426,8 +6470,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   if (!g_window) {
     return 1;
   }
-  // Before the first show, so the window is never painted as a rectangle for a frame.
-  ApplyCornerRegion();
+  // The OLE drop target is the host's, because the engine has no window of its own here.
+  g_dropTarget.Attach(new DropTarget(g_window));
+  RegisterDragDrop(g_window, g_dropTarget.Get());
 
   // WM_SETICON as well as the class icons: the taskbar reads the message, the class icons
   // only cover the window itself.
