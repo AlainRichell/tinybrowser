@@ -265,7 +265,7 @@ del perfil), no del programa.
 | Qué | Dónde |
 | --- | --- |
 | Todo el programa | `tinybrowser.cpp` (Win32 + WebView2) |
-| Iconos | `tinybrowser.ico` y `tiny-file.ico` + `tinybrowser.rc`; se generan con `tools/make_icons.py` desde `TinyBrowserIcon.png` y `TinyObjectIcon.png` |
+| Iconos | `TinyBrowserIcon2.ico` (la app) y `tiny-file.ico` (los `.to`) + `tinybrowser.rc`; `tiny-file.ico` se genera con `tools/make_icons.py` desde `TinyObjectIcon.png`. `TinyBrowserIcon.png` y `tinybrowser.ico` quedan de respaldo |
 | Compilación | `build.bat` |
 | SDK de WebView2 | lo baja `tools/fetch-sdk.ps1` a `sdk/` (NuGet `Microsoft.Web.WebView2` 1.0.4258.31) |
 | Tamaño de la ventana | `kWidth` / `kHeight` |
