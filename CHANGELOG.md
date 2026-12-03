@@ -7,6 +7,10 @@
   no encoge ni agranda la curva, y en una ventana chica la esquina conserva el tamaño elegido. Sigue
   siendo la superelipse n=5 de la 1.1.21. Un `.to` viejo trae `Radius` como porcentaje; se abre con
   ese número leído como píxeles, y si no queda bien se ajusta con el deslizador.
+- **Las cuatro esquinas ahora son iguales.** La región de la ventana llevaba un píxel de más a la
+  derecha y abajo; con una curva tan plana, ese píxel hacía que la esquina superior derecha y la
+  inferior izquierda parecieran empezar más lejos de un lado que del otro. La región usa el rectángulo
+  exacto de la ventana.
 - La versión sube a **1.1.22**.
 
 ## 1.1.21 - 2026-12-03

@@ -811,11 +811,13 @@ void CornerArcPoints(std::vector<POINT>* points, int centreX, int centreY, int a
 }
 
 // The window's shape: a rectangle with the four corners cut from that superellipse. The rectangle is
-// one pixel wider and taller than the client, so the straight edges cover the last column and row of
-// the window instead of leaving a transparent line there.
+// the client rect exactly. One pixel of extra width or height (what the old round-rect call carried)
+// shifts the two far corners, and on a curve this flat a one-pixel shift reads as a corner that
+// starts further along one side than the other -- the top-right and bottom-left ones, the visible
+// pair that gave it away.
 HRGN CreateSquircleRgn(int width, int height, int radius) {
-  const int right = width + 1;
-  const int bottom = height + 1;
+  const int right = width;
+  const int bottom = height;
   std::vector<POINT> points;
   points.reserve(4 * (kCornerSteps + 1));
   constexpr double kHalfPi = 1.5707963267948966;
