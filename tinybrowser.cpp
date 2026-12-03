@@ -20,6 +20,7 @@
 #include <strsafe.h>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <cwchar>
 #include <cwctype>
@@ -156,8 +157,8 @@ bool g_trayOnly = true;
 // each window has its own answer, and a .to carries it.
 bool g_pinned = true;
 // Per window, like the pin: 0 leaves the rectangle, 100 rounds every corner as far as the shorter
-// side allows (a capsule), and anything in between is that share of the maximum radius. It is not an
-// app option and nothing is written to the options file; a .to carries it.
+// side allows (one superellipse), and anything in between is that share of the maximum radius. It is
+// not an app option and nothing is written to the options file; a .to carries it.
 int g_cornerRadius = 0;
 // Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
 // and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
@@ -746,9 +747,9 @@ void TeardownEngine();
 void CreateWebView();
 
 // How round this window is right now, in physical pixels. The percentage is a share of the largest
-// radius four equal corners can take: half the shorter side, where the arcs meet and the rectangle
-// becomes a capsule. The start bar is capped, because at full rounding its address field and buttons
-// would be cut by the same shape the page wants.
+// corner four of them can take: half the shorter side, where the corners meet and the rectangle
+// becomes one superellipse. The start bar is capped, because at full rounding its address field and
+// buttons would be cut by the same shape the page wants.
 constexpr int kBarCornerMax = 10;
 
 int CornerRadiusPx() {
@@ -773,7 +774,50 @@ int CornerRadiusPx() {
   return radius;
 }
 
-// The window's shape, in window coordinates: the whole rectangle at 0, a rounded rectangle after.
+// The corner is a superellipse, not a quarter of a circle: |x/a|^n + |y/b|^n = 1. Its curvature
+// falls to zero where it meets the straight edge, so the corner and the side read as one continuous
+// curve instead of an arc that starts at full curvature and leaves a seam -- the "squircle" Apple's
+// rounded corners are approximated with. Two is an ellipse; the higher the exponent, the fuller and
+// tighter the corner looks, and the corner size stays the same at any exponent because a and b do.
+constexpr double kCornerExponent = 5.0;
+// Points per corner: enough for the polygon to stay a fraction of a pixel off the true curve at any
+// size this window can take, and the region is only rebuilt when the size or the radius changes.
+constexpr int kCornerSteps = 48;
+
+// One corner of the superellipse, in the parametric form x = cx + sx * a * cos^(2/n)(t),
+// y = cy + sy * b * sin^(2/n)(t). The sign pair picks the quadrant and the t range picks the
+// direction, so the four calls below walk the outline clockwise without repeating a point.
+void CornerArcPoints(std::vector<POINT>* points, int centreX, int centreY, int a, int b, int signX,
+                     int signY, double from, double to) {
+  for (int i = 0; i <= kCornerSteps; ++i) {
+    const double t = from + (to - from) * i / kCornerSteps;
+    const double c = std::cos(t);
+    const double s = std::sin(t);
+    const double x = centreX + signX * a * std::pow(c > 0.0 ? c : 0.0, 2.0 / kCornerExponent);
+    const double y = centreY + signY * b * std::pow(s > 0.0 ? s : 0.0, 2.0 / kCornerExponent);
+    POINT point = {static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))};
+    points->push_back(point);
+  }
+}
+
+// The window's shape: a rectangle with the four corners cut from that superellipse. The rectangle is
+// one pixel wider and taller than the client, so the straight edges cover the last column and row of
+// the window instead of leaving a transparent line there.
+HRGN CreateSquircleRgn(int width, int height, int radius) {
+  const int right = width + 1;
+  const int bottom = height + 1;
+  std::vector<POINT> points;
+  points.reserve(4 * (kCornerSteps + 1));
+  constexpr double kHalfPi = 1.5707963267948966;
+  CornerArcPoints(&points, radius, radius, radius, radius, -1, -1, 0.0, kHalfPi);
+  CornerArcPoints(&points, right - radius, radius, radius, radius, 1, -1, kHalfPi, 0.0);
+  CornerArcPoints(&points, right - radius, bottom - radius, radius, radius, 1, 1, 0.0, kHalfPi);
+  CornerArcPoints(&points, radius, bottom - radius, radius, radius, -1, 1, kHalfPi, 0.0);
+  return CreatePolygonRgn(points.data(), static_cast<int>(points.size()), WINDING);
+}
+
+// The window's shape, in window coordinates: the whole rectangle at 0, a superellipse-cornered
+// rectangle after.
 // The system owns the region once SetWindowRgn takes it, so it is never deleted here. The last shape
 // is remembered: a resize redraws the same region many times, and SetWindowRgn invalidates the whole
 // window even when the answer has not changed.
@@ -808,7 +852,7 @@ void ApplyCornerRegion() {
       height == g_cornerRegionHeight) {
     return;
   }
-  HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+  HRGN region = CreateSquircleRgn(width, height, radius);
   if (!region) {
     return;
   }
@@ -2375,16 +2419,16 @@ bool InsideWindow(POINT point) {
   const int y = point.y - rect.top;
   const int width = rect.right - rect.left;
   const int height = rect.bottom - rect.top;
-  // A corner is a quarter of the circle centred on the point radius in from each edge; the straight
-  // bands between them are always inside.
+  // A corner is the same superellipse the region is cut with, centred on the point radius in from
+  // each edge; the straight bands between them are always inside.
   const int centreX = x < radius ? radius : (x >= width - radius ? width - radius : -1);
   const int centreY = y < radius ? radius : (y >= height - radius ? height - radius : -1);
   if (centreX < 0 || centreY < 0) {
     return true;
   }
-  const int dx = x - centreX;
-  const int dy = y - centreY;
-  return dx * dx + dy * dy <= radius * radius;
+  const double nx = std::fabs(static_cast<double>(x - centreX)) / radius;
+  const double ny = std::fabs(static_cast<double>(y - centreY)) / radius;
+  return std::pow(nx, kCornerExponent) + std::pow(ny, kCornerExponent) <= 1.0;
 }
 
 int EdgesAt(POINT point) {

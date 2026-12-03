@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.1.21 - 2026-12-03
+
+- **Esquinas tipo Apple: la curva ahora es una superelipse.** El arco circular unía el lado recto con
+  la esquina de golpe, a curvatura constante, y ahí se notaba el corte; la nueva curva (|x/a|⁵+|y/b|⁵=1)
+  llega a curvatura cero justo donde toca el lado, así que la esquina y el borde se leen como una sola
+  curva, más llena y más “premium”. El deslizador Esquinas no cambia: el mismo porcentaje, la misma
+  extensión (100 % sigue siendo la mitad del lado corto); solo cambia cómo se curva. El borde sigue
+  siendo el de una región de Windows, sin antialias, y el modo de colores transparentes no se toca.
+- La versión sube a **1.1.21**.
+
 ## 1.1.20 - 2026-12-03
 
 - **Cada ventana puede volverse “No ocultable”.** Se enciende con `Ctrl+Alt+O` o con la casilla del
