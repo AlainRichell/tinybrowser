@@ -119,7 +119,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.1, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.23, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -170,6 +170,9 @@ dos unidades del valor que tenía en la página. Ese margen es el control **Rang
 opciones: 0 quita sólo el color exacto y cada punto agrega un nivel por canal, hasta 40. Se guarda en
 `tinybrowser.ini` como `KeyRange` y vale para todas las instancias (por defecto 5). Un `.to` puede
 traer el suyo: ese manda sólo en la ventana que lo abrió, sin tocar el archivo ni las demás.
+
+Arrastrar un archivo sobre la página funciona igual con colores transparentes: la ventana recibe el
+arrastre y se lo pasa al motor.
 
 ## Opciones
 
@@ -226,9 +229,11 @@ ventana: en 0 queda el rectángulo de siempre y el número es el tamaño de la e
 256, recortado a la mitad del lado más corto). La curva es una superelipse, no un cuarto de círculo,
 así que la esquina se funde con el borde recto sin costura: el look squircle tipo Apple. La ventana
 cambia de forma mientras arrastrás el control, sin recargar la página, y al redimensionarla la esquina
-mantiene el tamaño elegido. Es una propiedad de la ventana, como la chincheta: cada una tiene la suya,
-el `.to` la guarda y `Ctrl+Alt+D` la copia (desde un acceso directo, `--radius N`). La barra de inicio
-limita su propio radio a 10 px para que el campo de dirección y los botones no queden cortados.
+mantiene el tamaño elegido. El borde se dibuja con antialias: el recorte lo hace la propia página con
+la misma curva en sus píxeles, no una región de Windows. Es una propiedad de la ventana, como la
+chincheta: cada una tiene la suya, el `.to` la guarda y `Ctrl+Alt+D` la copia (desde un acceso
+directo, `--radius N`). La barra de inicio limita su propio radio a 10 px para que el campo de
+dirección y los botones no queden cortados.
 
 ## Requisitos
 

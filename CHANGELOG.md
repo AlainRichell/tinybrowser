@@ -1,5 +1,19 @@
 # Novedades
 
+## 1.1.23 - 2026-12-03
+
+- **La ventana se dibuja siempre por composición.** El modo con ventana (el que se usaba cuando no
+  había colores transparentes) ya no existe. Solo hacía falta para que funcionara el arrastre de
+  archivos, y eso ahora lo resuelve la propia ventana, que recibe el arrastre y se lo pasa al motor:
+  soltar un archivo en la página funciona también con colores transparentes. De paso se fue la
+  recarga de la página cada vez que se activaba o quitaba la transparencia, porque ya no hay motor
+  que recrear.
+- **Las esquinas redondeadas tienen antialias.** La forma ya no la recorta una región de Windows —una
+  máscara de un bit, sin antialias, que además no puede recortar una ventana compuesta—: la página se
+  recorta a sí misma con la misma superelipse en sus propios píxeles y el borde se rasteriza suave.
+  El deslizador, el tamaño en píxeles (0–256) y el tope de 10 px de la barra no cambian.
+- La versión sube a **1.1.23**.
+
 ## 1.1.22 - 2026-12-03
 
 - **Las esquinas ya no dependen del tamaño de la ventana.** El deslizador Esquinas pasa de porcentaje

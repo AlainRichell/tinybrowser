@@ -349,8 +349,9 @@ footer .fl{display:flex;gap:16px;flex-wrap:wrap}
       <div class="card">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>
         <h3>Rounded corners</h3>
-        <p>A slider from 0 to 100 per window. At 0 it is the rectangle it always was; at 100 the
-          corners meet and a 160×90 window becomes a capsule. Saved in the .to and copied on duplicate.</p>
+        <p>A slider from 0 to 256 px per window, clipped to half the shorter side. At 0 it is the
+          rectangle it always was; the edge is antialiased, and a 160×90 window becomes a capsule at
+          full rounding. Saved in the .to and copied on duplicate.</p>
       </div>
       <div class="card">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h10v14H4z"/><path d="M14 9h6v10h-6"/><path d="M7 9h4M7 13h4"/></svg>
