@@ -70,6 +70,8 @@ constexpr int  kMargin = 24;   // gap to the right and bottom edges of the deskt
 constexpr UINT_PTR kFitTimer = 1;      // one-shot: measure the page after it settles
 constexpr UINT_PTR kResizeTimer = 2;   // one-shot: re-fit once the resize drag settles
 constexpr UINT_PTR kTopmostTimer = 3;  // short retries while the bar takes the foreground
+constexpr UINT_PTR kPeekTimer = 4;     // one-shot: close a peek after it really lost the foreground
+constexpr UINT kPeekGrace = 150;       // ms the next window gets to become the foreground
 constexpr UINT kResizeSettle = 180;    // ms of quiet before that happens
 constexpr double kMinZoom = 0.10;
 constexpr double kMaxZoom = 1.0;
@@ -187,6 +189,12 @@ int g_cornerRadius = 0;
 // Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
 // and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
 bool g_noHide = false;
+// A peek is a window born to be dismissed: it closes when it loses focus unless the user keeps it
+// with the page's Quedar button. It is not an app option; --peek is how a window is born that way.
+bool g_peek = false;
+// A peek only closes after it has really held the foreground once: the inactive message that
+// arriving on screen produces is not the user walking away.
+bool g_peekWasActive = false;
 // Option: the floating strip stays where it is after one of its buttons is pressed. On by default;
 // with it off the strip goes away on every press, as it did first.
 bool g_stripStays = true;
@@ -269,6 +277,7 @@ bool g_dragMoves = false;      // ... and it moves the window instead of resizin
 // gesture into NewWindowRequested; the flag is what tells a link the user asked for from a page
 // calling window.open on its own, and it is spent on the first answer.
 bool g_ctrlClickArmed = false;
+bool g_ctrlClickPeek = false;  // ... and Shift was held: the link opens as a peek, not another window
 ULONGLONG g_ctrlClickTick = 0;
 constexpr ULONGLONG kCtrlClickWindow = 1500;  // milliseconds between the press and its answer
 bool g_showingBar = false;     // the document on screen is our own bar, not a page
@@ -636,6 +645,11 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
     cornerScrollbar((radius || 0) > 0);
     cornerBackdrop();
   };
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" || e.keyCode === 27) {
+      try { window.chrome.webview.postMessage("peek:close"); } catch (e) {}
+    }
+  }, true);
   document.addEventListener("DOMContentLoaded", cornerBackdrop);
 })();)JS";
 
@@ -2109,6 +2123,38 @@ void LaunchNewWindow() {
   ShellExecuteW(nullptr, L"open", exe, L"", nullptr, SW_SHOWNORMAL);
 }
 
+// The clipboard, when it holds a link, is the "open this without leaving what I am doing" case:
+// the peek hotkey reads it and the same tiny opens as a temporary window.
+std::wstring ClipboardText() {
+  if (!OpenClipboard(nullptr)) {
+    return std::wstring();
+  }
+  std::wstring text;
+  if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+    if (const wchar_t* locked = (const wchar_t*)GlobalLock(data)) {
+      text.assign(locked);
+      if (text.size() > 2048) {
+        text.resize(2048);
+      }
+      GlobalUnlock(data);
+    }
+  }
+  CloseClipboard();
+  return Trim(text);
+}
+
+void LaunchPeek(const std::wstring& text) {
+  if (text.empty()) {
+    return;
+  }
+  wchar_t exe[MAX_PATH] = {};
+  if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+    return;
+  }
+  const std::wstring arguments = L"--peek \"" + text + L"\"";
+  ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
 void CloseEveryInstance() {
   CollectInstances();
   for (HWND peer : g_instances) {
@@ -2170,7 +2216,7 @@ void ApplyTrayMode() {
   // Pinned follows the app's own rule. Unpinned is a normal window and asks for a taskbar button and
   // a place in Alt+Tab whatever the tray option says: with a maximised window over it, that button is
   // the only way back.
-  const bool toolWindow = g_pinned && g_trayOnly;
+  const bool toolWindow = (g_pinned && g_trayOnly) || g_peek;
   LONG_PTR wanted = toolWindow ? (style | WS_EX_TOOLWINDOW) : (style & ~WS_EX_TOOLWINDOW);
   wanted = g_pinned ? (wanted & ~WS_EX_APPWINDOW) : (wanted | WS_EX_APPWINDOW);
   if (wanted != style) {
@@ -2182,6 +2228,9 @@ void ApplyTrayMode() {
       HideInstance(true);  // the style cycle, not the chord: the gate would leave the shell behind
       ShowInstance(wasFocused);
     }
+  }
+  if (g_peek) {
+    return;  // a peek is temporary: the icon belongs to the windows that stay
   }
   if (!g_trayOnly) {
     RemoveTrayIcon();
@@ -3261,12 +3310,15 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
             GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0;
         if (ctrlDown) {
           g_ctrlClickArmed = true;
+          g_ctrlClickPeek = GetAsyncKeyState(VK_SHIFT) < 0;
           g_ctrlClickTick = GetTickCount64();
         } else {
           g_ctrlClickArmed = false;
+          g_ctrlClickPeek = false;
         }
       } else {
         g_ctrlClickArmed = false;
+        g_ctrlClickPeek = false;
       }
       // Alt moves the window from ANYWHERE in it -- that is what the README promises -- so with Alt
       // held the edges are not consulted at all. Treating an Alt press on an edge as a resize made
@@ -4474,6 +4526,9 @@ constexpr wchar_t kListenerRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVer
 constexpr wchar_t kListenerRunValue[] = L"TinyBrowserListener";
 constexpr int kListenerHotkey = 1;  // the only message this window answers
 constexpr UINT kListenerKey = L'T';
+// The peek chord is a bonus: another program may own Ctrl+Alt+P and the listener still answers T.
+constexpr int kListenerPeekHotkey = 2;
+constexpr UINT kListenerPeekKey = L'P';
 
 // Ctrl+Alt+T is "a window ready to type". When one is already sitting on its empty start page, that
 // window is what the chord brings forward: opening a second window with the same empty page only adds
@@ -4512,6 +4567,10 @@ LRESULT CALLBACK ListenerProc(HWND window, UINT message, WPARAM wparam, LPARAM l
     } else {
       LaunchNewWindow();
     }
+    return 0;
+  }
+  if (message == WM_HOTKEY && (int)wparam == kListenerPeekHotkey) {
+    LaunchPeek(ClipboardText());
     return 0;
   }
   // The uninstaller asks for this. Closing the window ends the loop below and the process with it.
@@ -4560,12 +4619,16 @@ int RunListener() {
     CloseHandle(owner);
     return 0;
   }
+  // The peek chord is a bonus, not a condition: another app may own Ctrl+Alt+P and the listener
+  // still has to answer Ctrl+Alt+T.
+  RegisterHotKey(window, kListenerPeekHotkey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, kListenerPeekKey);
   MSG message = {};
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     TranslateMessage(&message);
     DispatchMessageW(&message);
   }
   UnregisterHotKey(window, kListenerHotkey);
+  UnregisterHotKey(window, kListenerPeekHotkey);
   CloseHandle(owner);
   return 0;
 }
@@ -5170,7 +5233,7 @@ bool FindDuplicateSpot(RECT* spot, int gap) {
 // leaves free, in this window's size, carrying the container and the corners. A duplicate also
 // carries what the window was showing -- the colours it had keyed and, when the margin came from a
 // .to, that margin too; a link opens clean. The address goes last, quoted.
-void OpenNewInstance(const std::wstring& url, bool carryKey) {
+void OpenNewInstance(const std::wstring& url, bool carryKey, bool peek = false) {
   if (!g_window || url.empty()) {
     return;
   }
@@ -5229,6 +5292,10 @@ void OpenNewInstance(const std::wstring& url, bool carryKey) {
   // a new window and does not.
   if (carryKey && g_noHide) {
     arguments += L" --nohide";
+  }
+  // Shift+Ctrl+click asks for the link without keeping it: the window is born as a peek.
+  if (peek) {
+    arguments += L" --peek";
   }
   arguments += L" \"" + url + L"\"";
   ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
@@ -5666,7 +5733,13 @@ void AttachWebView() {
           [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
             LPWSTR raw = nullptr;
             if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
-              OnBarCommand(raw);
+              if (lstrcmpW(raw, L"peek:close") == 0) {
+                if (g_peek) {
+                  BeginClose();
+                }
+              } else {
+                OnBarCommand(raw);
+              }
               CoTaskMemFree(raw);
             }
             return S_OK;
@@ -5683,14 +5756,16 @@ void AttachWebView() {
             // its own finds the flag empty, so it keeps today's behaviour: the page changes in place.
             const bool ctrlClick =
                 g_ctrlClickArmed && GetTickCount64() - g_ctrlClickTick <= kCtrlClickWindow;
+            const bool peek = ctrlClick && g_ctrlClickPeek;
             g_ctrlClickArmed = false;  // one window per real gesture
+            g_ctrlClickPeek = false;
             if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
               if (ctrlClick) {
                 // A link the user asked for: another window. A non-web scheme is not another page
                 // (mailto:, blob:, javascript:), so it is left to the engine instead of replacing
                 // this window.
                 if (IsWebAddress(uri)) {
-                  OpenNewInstance(uri, false);  // same size, place, container and corners
+                  OpenNewInstance(uri, false, peek);  // same size, place, container and corners
                 }
               } else {
                 Navigate(uri);
@@ -6063,6 +6138,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
           // zoom factor, so a reset only made the content jump to 1:1 and back on every settle.
           StartFit();
         }
+      } else if (wparam == kPeekTimer) {
+        KillTimer(window, kPeekTimer);
+        if (g_peek && !g_closing) {
+          const HWND front = GetForegroundWindow();
+          const HWND owner = front ? GetWindow(front, GW_OWNER) : nullptr;
+          // The strip and page dialogs belong to this window: leaving for them is not leaving.
+          if (front != window && owner != window) {
+            BeginClose();
+          }
+        }
       }
       return 0;
     case WM_SHOWWINDOW:
@@ -6155,6 +6240,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       // counts when the bar was already the foreground one.
       if (LOWORD(wparam) == WA_INACTIVE && g_window && IsWindowVisible(g_window)) {
         KeepOverBar();
+        if (g_peek && g_peekWasActive && !g_closing) {
+          // The strip and the page dialogs are this window's own surface: a peek that leaves for
+          // them has not been dismissed. Let the next window become the foreground first.
+          SetTimer(window, kPeekTimer, kPeekGrace, nullptr);
+        }
+      } else if (LOWORD(wparam) == WA_ACTIVE) {
+        if (g_peek) {
+          g_peekWasActive = true;
+        }
+        KillTimer(window, kPeekTimer);
       }
       break;
     case WM_SETFOCUS:
@@ -7071,6 +7166,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else if (option == L"--nohide") {
       g_noHide = true;  // a duplicate of a window that may not be hidden
+    } else if (option == L"--peek") {
+      g_peek = true;  // a temporary window: it closes when it loses focus
     } else if (option == L"--flip-h") {
       g_flipH = true;  // no value: it is a switch like --nohide
     } else if (option == L"--flip-v") {
@@ -7190,7 +7287,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   // la pagina dibuje sus esquinas con alfa -- y el drag and drop de archivos llega por el IDropTarget
   // del host, que reenvia al motor.
   // A .to can open unpinned: then the window is born as a normal window, with its taskbar button.
-  const bool toolWindow = g_pinned && g_trayOnly;
+  const bool toolWindow = (g_pinned && g_trayOnly) || g_peek;
   const DWORD exStyle = (g_pinned ? WS_EX_TOPMOST : WS_EX_APPWINDOW) |
                         (toolWindow ? WS_EX_TOOLWINDOW : 0) | WS_EX_NOREDIRECTIONBITMAP;
   g_window = CreateWindowExW(
@@ -7227,8 +7324,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   UpdateHaloOverlay();
   // Opened by hand, the app should be ready to type in: the window comes forward and keeps the
   // keyboard focus, and the engine is reminded of it once the controller exists.
-  SetForegroundWindow(g_window);
-  SetFocus(g_window);
+  if (g_peek) {
+    // A peek is dismissed by losing the foreground, so it has to own it first. ShowInstance's
+    // attach trick is what wins it when the window that had it belongs to another process.
+    ShowInstance(true);
+  } else {
+    SetForegroundWindow(g_window);
+    SetFocus(g_window);
+  }
   // The icon replaces the taskbar button, so it is there from the first frame.
   ApplyTrayMode();
   RefreshTrayCountEverywhere();

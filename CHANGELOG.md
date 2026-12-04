@@ -1,5 +1,16 @@
 # Novedades
 
+## 1.1.27 - 2026-12-04
+
+- **Peek: una ventana para leer y cerrar.** `Ctrl+Alt+P` abre en una ventana temporal el link que
+  tengas en el portapapeles; `Ctrl+Shift+click` sobre un link hace lo mismo sin salir de la página.
+  Si la ventana pierde el foco se cierra sola (o con `Esc`). Para quedarte con la página, el
+  `Ctrl+click` de siempre abre una tiny normal. `tinybrowser.exe --peek <url>` es la misma cosa desde
+  la línea de comandos.
+- La ventana peek no ocupa la barra de tareas ni el Alt+Tab; nace encima, con las esquinas, el halo y
+  el tamaño de la ventana que la abre.
+- La versión sube a **1.1.27**.
+
 ## 1.1.26 - 2026-12-04
 
 - **Voltear la ventana.** `Ctrl+Alt+H` espeja el render horizontalmente y `Ctrl+Alt+V` verticalmente;
