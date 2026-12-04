@@ -225,6 +225,11 @@ struct WinComposition {
   ComPtr<abi::Desktop::IDesktopWindowTarget> target;
 };
 WinComposition g_wincomp;
+// The last client rectangle handed to the engine. Re-sending it on every show made showing ten
+// windows crawl: each put_Bounds re-lays out the page under the composition tree. Only a real size
+// change (WM_SIZE) or a new engine needs it.
+RECT g_engineBounds = {};
+bool g_engineBoundsValid = false;
 HCURSOR g_pageCursor = nullptr;  // what the page wants under the pointer (links, text fields)
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
@@ -1312,11 +1317,21 @@ void ShowInstance(bool focus) {
     SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
   if (g_controller) {
-    // The engine was painting a window nobody could see: handing it the bounds again is what makes
-    // it draw on the way back instead of at the first resize.
+    // The engine was painting a window nobody could see: handing it the bounds again made it draw
+    // on the way back, but re-sending an unchanged rectangle now re-lays out the page under the
+    // WinRT tree. Only a real size change (WM_SIZE) or a new engine re-sends it; the visibility
+    // flip is what brings the last frame back.
     RECT bounds = {};
     GetClientRect(g_window, &bounds);
-    g_controller->put_Bounds(bounds);
+    const bool changed =
+        !g_engineBoundsValid || bounds.left != g_engineBounds.left ||
+        bounds.top != g_engineBounds.top || bounds.right != g_engineBounds.right ||
+        bounds.bottom != g_engineBounds.bottom;
+    if (changed) {
+      g_controller->put_Bounds(bounds);
+      g_engineBounds = bounds;
+      g_engineBoundsValid = true;
+    }
     g_controller->put_IsVisible(TRUE);
   }
   if (!focus) {
@@ -3497,6 +3512,18 @@ void SetHaloCursor(int edges) {
 
 constexpr wchar_t kHaloClass[] = L"TinyBrowserHalo";
 
+// The region the halo already carries. Show/hide and move do not change the shape, and rebuilding
+// the 196-point polygon plus SetWindowRgn on every toggle is what made the chord crawl.
+struct HaloShape {
+  int width = 0;
+  int height = 0;
+  int radius = 0;
+  int halo = 0;
+  UINT dpi = 0;
+  bool valid = false;
+};
+HaloShape g_haloShape;
+
 // The visible shape as a polygon, in the coordinates of the window that asks for it. The compositor
 // clips the engine's visual to the same superellipse, so the overlay's inner edge and the visible
 // edge are the same curve.
@@ -3669,6 +3696,7 @@ void UpdateHaloOverlay() {
   const int outerWidth = width + 2 * halo;
   const int outerHeight = height + 2 * halo;
   const int radius = VisibleCornerRadiusPx();
+  const UINT dpi = WindowDpi(g_window);
   // The band sits directly above its window and below whatever covers the window: inserting it at
   // the top of the band would leave it floating over every app while the window itself is behind
   // one. Its topmost state follows the window's pin, so the band never outranks a window that
@@ -3691,33 +3719,40 @@ void UpdateHaloOverlay() {
   }
   SetWindowPos(g_haloWindow, insertAfter, rect.left - halo, rect.top - halo, outerWidth,
                outerHeight, SWP_NOACTIVATE);
-  HRGN outer = nullptr;
-  HRGN inner = nullptr;
-  bool shaped = false;
-  const std::vector<POINT> innerPoints = VisibleShapePoints(halo, halo, width, height, radius);
-  if (innerPoints.size() >= 3) {
-    const std::vector<POINT> outerPoints = OffsetShape(innerPoints, halo);
-    if (outerPoints.size() >= 3) {
-      inner = CreatePolygonRgn(innerPoints.data(), static_cast<int>(innerPoints.size()), WINDING);
-      outer = CreatePolygonRgn(outerPoints.data(), static_cast<int>(outerPoints.size()), WINDING);
-      if (outer && inner && CombineRgn(outer, outer, inner, RGN_DIFF) != ERROR) {
-        shaped = SetWindowRgn(g_haloWindow, outer, TRUE) != 0;
-        if (shaped) {
-          outer = nullptr;  // the system owns it once SetWindowRgn succeeds
+  const bool sameShape = g_haloShape.valid && g_haloShape.width == width &&
+                         g_haloShape.height == height && g_haloShape.radius == radius &&
+                         g_haloShape.halo == halo && g_haloShape.dpi == dpi;
+  if (!sameShape) {
+    HRGN outer = nullptr;
+    HRGN inner = nullptr;
+    bool shaped = false;
+    const std::vector<POINT> innerPoints = VisibleShapePoints(halo, halo, width, height, radius);
+    if (innerPoints.size() >= 3) {
+      const std::vector<POINT> outerPoints = OffsetShape(innerPoints, halo);
+      if (outerPoints.size() >= 3) {
+        inner = CreatePolygonRgn(innerPoints.data(), static_cast<int>(innerPoints.size()), WINDING);
+        outer = CreatePolygonRgn(outerPoints.data(), static_cast<int>(outerPoints.size()), WINDING);
+        if (outer && inner && CombineRgn(outer, outer, inner, RGN_DIFF) != ERROR) {
+          shaped = SetWindowRgn(g_haloWindow, outer, TRUE) != 0;
+          if (shaped) {
+            outer = nullptr;  // the system owns it once SetWindowRgn succeeds
+          }
         }
       }
     }
-  }
-  if (outer) {
-    DeleteObject(outer);
-  }
-  if (inner) {
-    DeleteObject(inner);
-  }
-  if (!shaped) {
-    // Without the ring the window would cover the page and eat its clicks: better no band at all.
-    ShowWindow(g_haloWindow, SW_HIDE);
-    return;
+    if (outer) {
+      DeleteObject(outer);
+    }
+    if (inner) {
+      DeleteObject(inner);
+    }
+    if (!shaped) {
+      // Without the ring the window would cover the page and eat its clicks: better no band at all.
+      g_haloShape.valid = false;
+      ShowWindow(g_haloWindow, SW_HIDE);
+      return;
+    }
+    g_haloShape = HaloShape{width, height, radius, halo, dpi, true};
   }
   if (!IsWindowVisible(g_haloWindow)) {
     ShowWindow(g_haloWindow, SW_SHOWNOACTIVATE);
@@ -5516,6 +5551,8 @@ void AttachWebView() {
   RECT bounds = {};
   GetClientRect(g_window, &bounds);
   g_controller->put_Bounds(bounds);
+  g_engineBounds = bounds;
+  g_engineBoundsValid = true;
   g_controller->put_IsVisible(TRUE);
   if (g_composition) {
     // El arbol al que pinta el motor. Solo el modo de composicion lo necesita.
@@ -5752,6 +5789,7 @@ void TeardownEngine() {
   }
   g_composition.Reset();
   g_wincomp = WinComposition{};
+  g_engineBoundsValid = false;
   g_pageCursor = nullptr;
 }
 
@@ -5886,6 +5924,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         RECT bounds = {};
         GetClientRect(window, &bounds);
         g_controller->put_Bounds(bounds);
+        g_engineBounds = bounds;
+        g_engineBoundsValid = true;
         UpdateWindowClip();  // the compositor's superellipse follows the new client rectangle
         // Re-fitting on every step of a drag re-zooms and re-measures the page at each pixel, which
         // makes the resize crawl and re-rasterise constantly. Wait for the drag to settle instead:
