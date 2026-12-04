@@ -6,17 +6,25 @@
 // requires every engine call on the UI thread; this file never touches it elsewhere.
 
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #define UNICODE
 #define _UNICODE
 
 #include <windows.h>
 #include <commdlg.h>
+#include <d2d1.h>
 #include <d3d11.h>
 #include <dcomp.h>
+#include <dispatcherqueue.h>
 #include <objbase.h>
 #include <ole2.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <windows.graphics.h>
+#include <windows.graphics.interop.h>
+#include <windows.ui.composition.h>
+#include <windows.ui.composition.desktop.h>
+#include <windows.ui.composition.interop.h>
 #include <windowsx.h>
 #include <strsafe.h>
 #include <algorithm>
@@ -29,12 +37,22 @@
 #include <vector>
 #include <wrl.h>
 
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Numerics.h>
+#include <winrt/Windows.Graphics.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Composition.Desktop.h>
+
 #include "WebView2.h"
 #include "tinyversion.h"
 
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
+namespace wuc = winrt::Windows::UI::Composition;
+namespace abi = ABI::Windows::UI::Composition;
 
 namespace {
 
@@ -189,13 +207,24 @@ HHOOK g_mouseHook = nullptr;
 HWINEVENTHOOK g_foregroundHook = nullptr;
 HWINEVENTHOOK g_minimizeHook = nullptr;
 int g_topmostRetries = 0;  // how many more passes KeepOverBar still owes
-// Composition hosting: the engine draws into this DirectComposition tree instead of a child HWND.
+// Composition hosting: the engine draws into this visual tree instead of a child HWND.
 // It is the only mode where a page can have per-pixel alpha, which is what lets a colour be made
 // transparent to the desktop. The price is that pointer input has to be forwarded by hand.
+// The tree is the modern compositor (Windows.UI.Composition), not DirectComposition: only a
+// CompositionGeometricClip can carry the superellipse, and its clip lives in the compositor, so the
+// page's zoom never changes the window's curvature. The floating strip keeps its own DComp tree.
 ComPtr<ICoreWebView2CompositionController> g_composition;
-ComPtr<IDCompositionDevice> g_dcompDevice;
-ComPtr<IDCompositionTarget> g_dcompTarget;
-ComPtr<IDCompositionVisual> g_dcompRoot;
+struct WinComposition {
+  winrt::Windows::System::DispatcherQueueController dispatcher{nullptr};
+  wuc::Compositor compositor{nullptr};
+  wuc::ContainerVisual root{nullptr};
+  wuc::ContainerVisual webView{nullptr};
+  wuc::CompositionGeometricClip clip{nullptr};
+  wuc::CompositionPathGeometry pathGeometry{nullptr};
+  winrt::com_ptr<ID2D1Factory> d2dFactory;
+  ComPtr<abi::Desktop::IDesktopWindowTarget> target;
+};
+WinComposition g_wincomp;
 HCURSOR g_pageCursor = nullptr;  // what the page wants under the pointer (links, text fields)
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
@@ -255,6 +284,10 @@ double g_bodyFont = 0.0;  // body font size of the page, in CSS pixels
 // Zoom a .to brought in. While it is set the fit keeps its hands off the page: a window restored
 // from a snapshot has to keep the zoom it was saved with, not the one its width would imply.
 int g_stateZoom = 0;  // thousandths of the factor, 0 when the page is fitted as usual
+// The zoom the corner takes its size from: the fit for a fitted page, the saved zoom for a .to and
+// 1.0 for the bar. Moving the zoom by hand does not touch it, which is what keeps the curvature a
+// property of the window instead of a property of whatever the page is doing.
+double g_cornerZoom = 1.0;
 
 void ResetFit();  // defined next to the fit helpers below
 
@@ -541,47 +574,9 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
     }
   }, true);
 )JS" LR"JS(
-  // The rounded corners: a composition window cannot carry a window region, so the page clips itself
-  // with the same superellipse, in its own pixels. A CSS clip is rasterized with antialiasing -- that
-  // is the whole point: the edge stops being a staircase.
-  var cornerRadius = 0, cornerCap = 0, cornerStyle = null;
-  var cornerLastX = -1, cornerLastY = -1, cornerLastW = -1, cornerLastH = -1, cornerLastR = -1;
-  function cornerDraw() {
-    var html = document.documentElement;
-    var w = window.innerWidth, h = window.innerHeight;
-    var r = Math.min(cornerRadius, Math.min(w, h) / 2);
-    if (cornerCap > 0 && r > cornerCap) { r = cornerCap; }
-    // The root's clip is laid out in the document, so the viewport's own corners are where the page
-    // is scrolled to right now.
-    var sx = window.scrollX || 0, sy = window.scrollY || 0;
-    if (sx === cornerLastX && sy === cornerLastY && w === cornerLastW && h === cornerLastH &&
-        r === cornerLastR) {
-      return;
-    }
-    cornerLastX = sx; cornerLastY = sy; cornerLastW = w; cornerLastH = h; cornerLastR = r;
-    if (r < 1 || !w || !h) {
-      html.style.clipPath = "";
-      return;
-    }
-    var n = 5, steps = 48, half = Math.PI / 2, pts = [];
-    function arc(cx, cy, dx, dy, t0, t1) {
-      for (var i = 0; i <= steps; i++) {
-        var t = t0 + (t1 - t0) * i / steps;
-        var c = Math.max(0, Math.cos(t)), s = Math.max(0, Math.sin(t));
-        pts.push((sx + cx + dx * r * Math.pow(c, 2 / n)).toFixed(2) + "px " +
-                 (sy + cy + dy * r * Math.pow(s, 2 / n)).toFixed(2) + "px");
-      }
-    }
-    arc(r, r, -1, -1, 0, half);
-    arc(w - r, r, 1, -1, half, 0);
-    arc(w - r, h - r, 1, 1, 0, half);
-    arc(r, h - r, -1, 1, half, 0);
-    html.style.clipPath = "polygon(" + pts.join(",") + ")";
-  }
-  // The page's background has to be painted from inside the root: the background CSS propagates to
-  // the canvas, which WebView2 paints outside the root's clip, and it would fill the corners with its
-  // colour (measured: a white page kept square white corners). The backdrop element copies whatever
-  // background the page had and the canvas is left transparent.
+  // The compositor clips the window's outline; the page only keeps the base colour and the edge
+  // scrollbar. The base is needed because a page with no background of its own must not show the
+  // desktop through its content, and the scrollbar would be cut by the corner curve.
   var cornerBack = null;
   function cornerBackdrop() {
     var html = document.documentElement, body = document.body;
@@ -606,8 +601,7 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
     body.style.background = "none";
     cornerBack = back;
   }
-  // A scrollbar is painted outside the root's clip and would square the right corners, so a rounded
-  // window keeps it out of sight; the wheel and the keys still scroll the page.
+  var cornerStyle = null;
   function cornerScrollbar(on) {
     if (on) {
       if (!cornerStyle) {
@@ -623,18 +617,10 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
       cornerStyle.remove();
     }
   }
-  window.__tinybrowserCorner = function (radius, cap) {
-    cornerRadius = radius || 0;
-    cornerCap = cap || 0;
-    cornerScrollbar(cornerRadius > 0);
+  window.__tinybrowserCorner = function (radius) {
+    cornerScrollbar((radius || 0) > 0);
     cornerBackdrop();
-    cornerLastR = -1;  // the radius changed: draw even if the window did not move
-    cornerDraw();
   };
-  window.addEventListener("resize", cornerDraw);
-  document.addEventListener("scroll", cornerDraw, true);
-  // As soon as the document is styled: the backdrop must be in place before the page shows through
-  // a transparent window.
   document.addEventListener("DOMContentLoaded", cornerBackdrop);
 })();)JS";
 
@@ -783,6 +769,7 @@ void RefreshStripHistory();    // ... and so do its back and forward buttons
 void ShowPagePanel(const wchar_t* which);  // options over the page, without leaving it
 void SetPinned(bool on);       // per window: over every other window, or an ordinary one
 void UpdateHaloOverlay();      // the invisible surface that owns the outside band's cursor
+void UpdateWindowClip();       // the compositor's superellipse for the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
 void DestroyStrip();
 
@@ -805,8 +792,8 @@ void CreateWebView();
 // rounding its address field and buttons would be cut by the same shape the page wants.
 constexpr int kBarCornerMax = 10;
 // The most the panel offers, in layout pixels. A window can only take half its shorter side, so a
-// small one stops at that; the slider still goes all the way and the panel is not rebuilt around the
-// size of the window it is showing over.
+// small one stops at that; the slider still goes all the way and the panel is not rebuilt around
+// the size of the window it is showing over.
 constexpr int kCornerMax = 256;
 
 int ScaleForDpi(int value, UINT dpi);
@@ -837,6 +824,19 @@ int CornerRadiusPx() {
   return radius;
 }
 
+// The curve the window actually shows. A page that has been fitted is scaled down, and the same
+// corner at the fit is what the window looked like before; from there on the compositor keeps it
+// where it is, so a manual zoom changes the page and not the outline.
+int VisibleCornerRadiusPx() {
+  const int radius = CornerRadiusPx();
+  if (radius <= 0) {
+    return 0;
+  }
+  const double zoom = g_cornerZoom > 0.0 ? g_cornerZoom : 1.0;
+  const int visible = (int)std::lround(radius * zoom);
+  return visible < 0 ? 0 : visible;
+}
+
 // The corner is a superellipse, not a quarter of a circle: |x/a|^n + |y/b|^n = 1. Its curvature
 // falls to zero where it meets the straight edge, so the corner and the side read as one continuous
 // curve instead of an arc that starts at full curvature and leaves a seam -- the "squircle" Apple's
@@ -844,19 +844,20 @@ int CornerRadiusPx() {
 // tighter the corner looks, and the corner size stays the same at any exponent because a and b do.
 constexpr double kCornerExponent = 5.0;
 
-// The rounded shape lives in the page, not in the window: a composition-hosted window has no surface
-// a region could cut, and a CSS clip is the only shape here that the rasterizer antialiases. The page
-// gets the same superellipse, in its own pixels, and draws it around the viewport.
+// The curved outline is the compositor's: a CompositionGeometricClip on the visual the engine paints
+// into, so it is rasterized with antialiasing and stays put while the page zooms. The page only
+// keeps the two things the clip cannot do for it: a painted base for pages that have no background
+// of their own, and the edge scrollbar out of the way.
 void ApplyPageCorner() {
+  UpdateWindowClip();   // the compositor's clip, in DIPs, at the size of the window
   UpdateHaloOverlay();  // the band's inner edge follows the radius, whether or not a page is up
   if (!g_webview) {
     return;
   }
   wchar_t script[128] = {};
-  const int cap = g_showingBar ? kBarCornerMax : 0;
   StringCchPrintfW(script, ARRAYSIZE(script),
-                   L"window.__tinybrowserCorner&&window.__tinybrowserCorner(%d,%d)",
-                   g_cornerRadius, cap);
+                   L"window.__tinybrowserCorner&&window.__tinybrowserCorner(%d)",
+                   g_cornerRadius);
   g_webview->ExecuteScript(script, nullptr);
 }
 
@@ -913,7 +914,9 @@ void ShowBar() {
   ResetFit();
   ResizeIfCanonical(kBarWidth, kBarHeight);
   if (g_controller) {
+    g_cornerZoom = 1.0;
     g_controller->put_ZoomFactor(1.0);  // the bar page is sized for the raw window
+    ApplyPageCorner();
   }
   SetPageZoomControl(false);
   g_webview->NavigateToString(html.c_str());
@@ -930,6 +933,7 @@ void Navigate(const std::wstring& target) {
   g_url = url;
   g_showingBar = false;
   g_stateZoom = 0;  // a page that is opened is fitted; only a .to says otherwise
+  g_cornerZoom = 1.0;  // the page starts at its raw size and the fit brings the corner down with it
   ResetFit();
   SetPageZoomControl(true);
   ResizeIfCanonical(kWidth, kHeight);  // a page needs the room
@@ -2404,7 +2408,7 @@ bool InsideWindow(POINT point) {
   }
   // The visible shape, not its bounding box: with rounded corners the clipped corner belongs to
   // whatever is behind, and the mouse hook must not start a gesture from a piece of desktop.
-  const int radius = CornerRadiusPx();
+  const int radius = VisibleCornerRadiusPx();
   if (radius <= 0) {
     return true;
   }
@@ -2487,7 +2491,7 @@ int HaloEdgesAt(POINT point) {
   const bool outTop = y < 0;
   const bool outBottom = y >= height;
   const bool outside = outLeft || outRight || outTop || outBottom;
-  const int radius = CornerRadiusPx();
+  const int radius = VisibleCornerRadiusPx();
   const int halo = ScaleForDpi(kHalo, WindowDpi(g_window));
   const int inner = ScaleForDpi(kHaloInner, WindowDpi(g_window));
   const int grab = ScaleForDpi(kCornerGrab, WindowDpi(g_window));
@@ -3395,7 +3399,11 @@ void ApplyFitZoom() {
     }
   }
   zoom = zoom < kMinZoom ? kMinZoom : (zoom > kMaxZoom ? kMaxZoom : zoom);
+  // The corner follows the fit, not every later zoom: this is the size the window had before the
+  // compositor took the outline over.
+  g_cornerZoom = zoom;
   g_controller->put_ZoomFactor(zoom);
+  ApplyPageCorner();
 }
 
 // Widest content that has to fit: the document scroll widths plus the right edge of every
@@ -3489,9 +3497,9 @@ void SetHaloCursor(int edges) {
 
 constexpr wchar_t kHaloClass[] = L"TinyBrowserHalo";
 
-// The visible shape as a polygon, in the coordinates of the window that asks for it. The page
-// clips its corners with the same superellipse, so the overlay's inner edge and the visible edge
-// are the same curve.
+// The visible shape as a polygon, in the coordinates of the window that asks for it. The compositor
+// clips the engine's visual to the same superellipse, so the overlay's inner edge and the visible
+// edge are the same curve.
 std::vector<POINT> VisibleShapePoints(int left, int top, int width, int height, int radius) {
   std::vector<POINT> points;
   if (width <= 0 || height <= 0) {
@@ -3660,7 +3668,7 @@ void UpdateHaloOverlay() {
   const int height = rect.bottom - rect.top;
   const int outerWidth = width + 2 * halo;
   const int outerHeight = height + 2 * halo;
-  const int radius = CornerRadiusPx();
+  const int radius = VisibleCornerRadiusPx();
   // The band sits directly above its window and below whatever covers the window: inserting it at
   // the top of the band would leave it floating over every app while the window itself is behind
   // one. Its topmost state follows the window's pin, so the band never outranks a window that
@@ -3733,9 +3741,11 @@ void StartFit() {
   if (g_stateZoom > 0) {
     // Restored from a .to: the zoom in the file is the whole point, so the page is not measured.
     // It holds while the window is resized too, and the fit takes over again the next time an
-    // address is opened.
+    // address is opened. The corner takes the same zoom, which is the one the snapshot had.
     if (g_controller) {
-      g_controller->put_ZoomFactor(g_stateZoom / 1000.0);
+      g_cornerZoom = g_stateZoom / 1000.0;
+      g_controller->put_ZoomFactor(g_cornerZoom);
+      ApplyPageCorner();
     }
     return;
   }
@@ -5298,10 +5308,9 @@ class DropTarget : public IDropTarget {
 // Registered once, on the window itself; the controller it forwards to changes with the engine.
 ComPtr<DropTarget> g_dropTarget;
 
-// Builds the tree the engine paints into. Every step reports its own failing call: a silent
-// failure here is a window that shows nothing at all, which is impossible to diagnose from outside.
-// It is shared by the window and by the floating strip, which is a second engine with a tree of its
-// own.
+// Builds the DComp tree the strip paints into. The window does not use it any more: its tree is
+// Windows.UI.Composition, the only one with a geometric clip. The strip is a straight rectangle and
+// keeps the cheaper tree.
 bool BuildCompositionTree(HWND window, ICoreWebView2CompositionController* composition,
                           ComPtr<IDCompositionDevice>* device, ComPtr<IDCompositionTarget>* target,
                           ComPtr<IDCompositionVisual>* visual) {
@@ -5349,9 +5358,149 @@ bool BuildCompositionTree(HWND window, ICoreWebView2CompositionController* compo
   return true;
 }
 
+// The D2D geometry wrapped in the interface CompositionPath takes. The compositor only accepts a
+// path through this bridge; the geometry it hands back is the D2D figure itself.
+struct GeoSource : winrt::implements<GeoSource, winrt::Windows::Graphics::IGeometrySource2D,
+                                     ABI::Windows::Graphics::IGeometrySource2DInterop> {
+  explicit GeoSource(winrt::com_ptr<ID2D1Geometry> const& geometry) : geometry_(geometry) {}
+  IFACEMETHODIMP GetGeometry(ID2D1Geometry** value) override {
+    geometry_.copy_to(value);
+    return S_OK;
+  }
+  IFACEMETHODIMP TryGetGeometryUsingFactory(ID2D1Factory*, ID2D1Geometry** result) override {
+    *result = nullptr;
+    return E_NOTIMPL;
+  }
+
+ private:
+  winrt::com_ptr<ID2D1Geometry> geometry_;
+};
+
+// The same superellipse as the rest of the file, as a filled D2D figure in DIPs. It is the shape the
+// compositor clips with; nothing here depends on the page.
+void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, float radius) {
+  const int steps = 48;
+  const double half = 3.14159265358979323846 / 2.0;
+  const double power = 2.0 / kCornerExponent;
+  std::vector<D2D1_POINT_2F> points;
+  auto arc = [&](double centreX, double centreY, double dx, double dy, double from, double to) {
+    for (int i = 0; i <= steps; ++i) {
+      const double angle = from + (to - from) * i / steps;
+      const double c = (std::max)(0.0, std::cos(angle));
+      const double s = (std::max)(0.0, std::sin(angle));
+      points.push_back(D2D1::Point2F(
+          (float)(centreX + dx * radius * std::pow(c, power)),
+          (float)(centreY + dy * radius * std::pow(s, power))));
+    }
+  };
+  arc(radius, radius, -1, -1, 0, half);
+  arc(width - radius, radius, 1, -1, half, 0);
+  arc(width - radius, height - radius, 1, 1, 0, half);
+  arc(radius, height - radius, -1, 1, half, 0);
+  sink->BeginFigure(points.front(), D2D1_FIGURE_BEGIN_FILLED);
+  for (size_t i = 1; i < points.size(); ++i) {
+    sink->AddLine(points[i]);
+  }
+  sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+}
+
+// The window's superellipse, applied to the container the engine paints into: in DIPs, fixed, and
+// outside the page's zoom. The radius is the visible one, so a fitted page keeps the corner it had.
+void UpdateWindowClip() {
+  if (!g_wincomp.webView || !g_wincomp.compositor) {
+    return;
+  }
+  RECT client = {};
+  if (!GetClientRect(g_window, &client)) {
+    return;
+  }
+  const double scale = (double)WindowDpi(g_window) / 96.0;
+  const float width = (float)((client.right - client.left) / scale);
+  const float height = (float)((client.bottom - client.top) / scale);
+  g_wincomp.webView.Size({width, height});
+  const int radiusPx = VisibleCornerRadiusPx();
+  if (radiusPx <= 0 || !g_wincomp.d2dFactory) {
+    g_wincomp.webView.Clip(nullptr);
+    g_wincomp.clip = nullptr;
+    g_wincomp.pathGeometry = nullptr;
+    return;
+  }
+  const float radius = (float)(radiusPx / scale);
+  winrt::com_ptr<ID2D1PathGeometry> geometry;
+  if (FAILED(g_wincomp.d2dFactory->CreatePathGeometry(geometry.put()))) {
+    return;
+  }
+  winrt::com_ptr<ID2D1GeometrySink> sink;
+  if (FAILED(geometry->Open(sink.put()))) {
+    return;
+  }
+  BuildWindowClipFigure(sink.get(), width, height, radius);
+  if (FAILED(sink->Close())) {
+    return;
+  }
+  auto path = wuc::CompositionPath(winrt::make<GeoSource>(geometry.as<ID2D1Geometry>()));
+  g_wincomp.pathGeometry = g_wincomp.compositor.CreatePathGeometry(path);
+  g_wincomp.clip = g_wincomp.compositor.CreateGeometricClip(g_wincomp.pathGeometry);
+  g_wincomp.webView.Clip(g_wincomp.clip);
+}
+
+// The modern compositor hosts the engine: a DesktopWindowTarget, a container for the page and one
+// geometric clip. The strip keeps DirectComposition, which is all it needs for a straight rectangle.
 bool StartComposition() {
-  return BuildCompositionTree(g_window, g_composition.Get(), &g_dcompDevice, &g_dcompTarget,
-                              &g_dcompRoot);
+  try {
+    DispatcherQueueOptions options{sizeof(DispatcherQueueOptions), DQTYPE_THREAD_CURRENT,
+                                   DQTAT_COM_STA};
+    ABI::Windows::System::IDispatcherQueueController* rawDispatcher = nullptr;
+    HRESULT result = CreateDispatcherQueueController(options, &rawDispatcher);
+    if (FAILED(result) || !rawDispatcher) {
+      ReportFailure(L"CreateDispatcherQueueController", result);
+      return false;
+    }
+    winrt::attach_abi(g_wincomp.dispatcher, rawDispatcher);
+    g_wincomp.compositor = wuc::Compositor();
+    auto interop = g_wincomp.compositor.as<abi::Desktop::ICompositorDesktopInterop>();
+    if (!interop) {
+      ReportFailure(L"ICompositorDesktopInterop", E_NOINTERFACE);
+      return false;
+    }
+    result = interop->CreateDesktopWindowTarget(g_window, FALSE,
+                                                g_wincomp.target.ReleaseAndGetAddressOf());
+    if (FAILED(result) || !g_wincomp.target) {
+      ReportFailure(L"CreateDesktopWindowTarget", result);
+      return false;
+    }
+    g_wincomp.root = g_wincomp.compositor.CreateContainerVisual();
+    ComPtr<ABI::Windows::UI::Composition::ICompositionTarget> compositionTarget;
+    result = g_wincomp.target.As(&compositionTarget);
+    if (FAILED(result) || !compositionTarget) {
+      ReportFailure(L"IDesktopWindowTarget::ICompositionTarget", result);
+      return false;
+    }
+    result = compositionTarget->put_Root(
+        reinterpret_cast<ABI::Windows::UI::Composition::IVisual*>(winrt::get_abi(g_wincomp.root)));
+    if (FAILED(result)) {
+      ReportFailure(L"ICompositionTarget::put_Root", result);
+      return false;
+    }
+    g_wincomp.webView = g_wincomp.compositor.CreateContainerVisual();
+    g_wincomp.root.Children().InsertAtTop(g_wincomp.webView);
+    result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, g_wincomp.d2dFactory.put());
+    if (FAILED(result)) {
+      ReportFailure(L"D2D1CreateFactory", result);
+      return false;
+    }
+    result = g_composition->put_RootVisualTarget(
+        reinterpret_cast<IUnknown*>(winrt::get_abi(g_wincomp.webView)));
+    if (FAILED(result)) {
+      ReportFailure(L"put_RootVisualTarget", result);
+      return false;
+    }
+    UpdateWindowClip();
+    return true;
+  } catch (const winrt::hresult_error& error) {
+    ReportFailure(L"Windows.UI.Composition", error.code());
+    return false;
+  }
 }
 
 // Lo comun a los dos motores: enganchar la pagina, sus eventos y lo que haya que cargar.
@@ -5463,6 +5612,8 @@ void AttachWebView() {
               // El zoom que tenia la pagina antes de recrear el motor: el ajuste lo recalcula
               // igual, pero si se habia cambiado a mano no se pierde.
               g_controller->put_ZoomFactor(g_restoreZoom);
+              g_cornerZoom = g_restoreZoom;
+              ApplyPageCorner();
               g_restoreZoom = 1.0;
             }
             return S_OK;
@@ -5600,9 +5751,7 @@ void TeardownEngine() {
     g_controller.Reset();
   }
   g_composition.Reset();
-  g_dcompRoot.Reset();
-  g_dcompTarget.Reset();
-  g_dcompDevice.Reset();
+  g_wincomp = WinComposition{};
   g_pageCursor = nullptr;
 }
 
@@ -5724,7 +5873,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     case WM_ERASEBKGND:
       return 1;  // nothing of our own to paint: the composition is the window
     case WM_NCHITTEST: {
-      // There is no window region any more: the shape lives in the page, so a press on a clipped
+      // There is no window region: the shape lives in the compositor, so a press on a clipped
       // corner belongs to whatever is behind the window.
       POINT at = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
       if (!InsideWindow(at)) {
@@ -5737,6 +5886,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         RECT bounds = {};
         GetClientRect(window, &bounds);
         g_controller->put_Bounds(bounds);
+        UpdateWindowClip();  // the compositor's superellipse follows the new client rectangle
         // Re-fitting on every step of a drag re-zooms and re-measures the page at each pixel, which
         // makes the resize crawl and re-rasterise constantly. Wait for the drag to settle instead:
         // until then the page keeps the zoom it already had.

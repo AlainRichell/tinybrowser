@@ -38,13 +38,14 @@ if errorlevel 1 (
   exit /b 1
 )
 
-cl /nologo /O2 /MT /EHsc /W4 /I"%ROOT%sdk\include" ^
+cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /I"%ROOT%sdk\include" ^
+   /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" ^
    "%ROOT%tinybrowser.cpp" /Fe:"%ROOT%tinybrowser.exe" /Fo:"%ROOT%obj\\" ^
    /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
    "%ROOT%obj\tinybrowser.res" ^
    "%ROOT%sdk\x64\WebView2LoaderStatic.lib" ^
    ole32.lib oleaut32.lib user32.lib gdi32.lib shell32.lib shlwapi.lib version.lib advapi32.lib ^
-   comdlg32.lib d3d11.lib dcomp.lib
+   comdlg32.lib d3d11.lib dcomp.lib d2d1.lib windowsapp.lib CoreMessaging.lib runtimeobject.lib
 if errorlevel 1 (
   echo Fallo la compilacion.
   exit /b 1

@@ -1,5 +1,18 @@
 # Novedades
 
+## 1.1.25 - 2026-12-04
+
+- **La curvatura de las esquinas vive en el compositor.** La ventana pasa de DirectComposition a
+  Windows.UI.Composition y recorta el visual del motor con una `CompositionGeometricClip`: la misma
+  superelipse n=5, con antialias, sin depender de la página. El zoom de la página ya no cambia la
+  forma ni produce saltos: el recorte se calcula en el host, en DIPs, y solo se recalcula cuando
+  cambia la ventana o el ajuste de la página.
+- La página deja de recortarse con `clip-path`; sigue aportando el fondo base y ocultando la
+  scrollbar en las ventanas redondeadas.
+- El halo y la prueba de impacto usan el mismo radio visible, así que el resize sigue fuera de la
+  ventana.
+- La versión sube a **1.1.25**.
+
 ## 1.1.24 - 2026-12-03
 
 - **El resize vive en el borde.** Cada ventana tiene un halo invisible de 4 px por fuera de su forma
