@@ -93,6 +93,9 @@ constexpr UINT kHotkeyState = 7;      // Ctrl+Alt+G
 constexpr UINT kHotkeyOne = 8;        // Ctrl+Alt+W
 // Ctrl+Alt+O: this window stays on screen through Ctrl+Alt+C and Ctrl+Alt+W.
 constexpr UINT kHotkeyNoHide = 9;
+// Ctrl+Alt+H / Ctrl+Alt+V: mirror the render on one axis; the input is mirrored to match.
+constexpr UINT kHotkeyFlipH = 23;
+constexpr UINT kHotkeyFlipV = 24;
 // No chord of its own: the forward button of the mouse is what sends it.
 constexpr UINT kHotkeyForward = 20;
 // What the hook -- and the close path -- posts to the window: wparam is one of the ids above.
@@ -293,6 +296,13 @@ int g_stateZoom = 0;  // thousandths of the factor, 0 when the page is fitted as
 // 1.0 for the bar. Moving the zoom by hand does not touch it, which is what keeps the curvature a
 // property of the window instead of a property of whatever the page is doing.
 double g_cornerZoom = 1.0;
+// The render is mirrored on these axes; the input is mirrored in SendMouseTo, so the page behaves
+// exactly where it is seen. Both are per-window and travel in the .to.
+bool g_flipH = false;
+bool g_flipV = false;
+// Whether the visual currently carries a mirror. Touching TransformMatrix on the WebView2 root when
+// there is nothing to mirror stalls the UI thread, so an unflipped window never sets it.
+bool g_flipApplied = false;
 
 void ResetFit();  // defined next to the fit helpers below
 
@@ -775,6 +785,7 @@ void ShowPagePanel(const wchar_t* which);  // options over the page, without lea
 void SetPinned(bool on);       // per window: over every other window, or an ordinary one
 void UpdateHaloOverlay();      // the invisible surface that owns the outside band's cursor
 void UpdateWindowClip();       // the compositor's superellipse for the engine's visual
+void ApplyFlip();              // the render mirror on the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
 void DestroyStrip();
 
@@ -1395,6 +1406,12 @@ void HandleHotkey(UINT id, LPARAM data) {
     ToggleOneInstance();
   } else if (id == kHotkeyNoHide) {
     SetNoHide(!g_noHide);
+  } else if (id == kHotkeyFlipH) {
+    g_flipH = !g_flipH;
+    ApplyFlip();
+  } else if (id == kHotkeyFlipV) {
+    g_flipV = !g_flipV;
+    ApplyFlip();
   } else if (id == kCommandHideAll) {
     HideInstance();
   } else if (id == kCommandShowAll) {
@@ -1478,6 +1495,8 @@ constexpr UINT kHotkeyKeyA = L'A';
 constexpr UINT kHotkeyKeyG = L'G';
 constexpr UINT kHotkeyKeyW = L'W';
 constexpr UINT kHotkeyKeyO = L'O';
+constexpr UINT kHotkeyKeyH = L'H';
+constexpr UINT kHotkeyKeyV = L'V';
 
 struct HotkeyChord {
   UINT key;
@@ -1493,8 +1512,10 @@ constexpr HotkeyChord kHotkeys[] = {
     {kHotkeyKeyG, kHotkeyState},
     {kHotkeyKeyW, kHotkeyOne},
     {kHotkeyKeyO, kHotkeyNoHide},
+    {kHotkeyKeyH, kHotkeyFlipH},
+    {kHotkeyKeyV, kHotkeyFlipV},
 };
-constexpr int kHotkeyCount = 9;
+constexpr int kHotkeyCount = 11;
 
 // Only one copy of the app drives Ctrl+Alt+C. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
@@ -3888,6 +3909,7 @@ struct TinyState {
   int radius = -1;    // 0-100; -1 when the file is older and says nothing, so the window stays square
   // 0 or 1; -1 when the file is older and says nothing, so the window keeps whatever it answers.
   int noHide = -1;
+  int flip = 0;      // bits: 1 horizontal, 2 vertical; older files open unflipped
   std::wstring container;  // empty in the Default profile, and in every file older than containers
 };
 
@@ -3988,6 +4010,8 @@ bool ReadState(const std::wstring& path, TinyState* state) {
   // Older snapshots say nothing about hiding: the window keeps its own answer.
   const int noHide = (int)GetPrivateProfileIntW(kStateSection, L"NoHide", (UINT)-1, path.c_str());
   state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
+  const int flip = (int)GetPrivateProfileIntW(kStateSection, L"Flip", 0, path.c_str());
+  state->flip = (flip >= 0 && flip <= 3) ? flip : 0;
   // A snapshot without Container was taken before containers existed, which is the Default profile. A
   // name a folder would reject is folded the way the panel folds what the user types.
   wchar_t container[128] = {};
@@ -4054,6 +4078,9 @@ bool WriteState(const std::wstring& path, const TinyState& state) {
   // older builds simply ignore the key.
   wsprintfW(value, L"%d", state.noHide != 0 ? 1 : 0);
   WritePrivateProfileStringW(kStateSection, L"NoHide", value, path.c_str());
+  // The flip travels with the snapshot like the corners do: the file freezes how the window looked.
+  wsprintfW(value, L"%d", state.flip);
+  WritePrivateProfileStringW(kStateSection, L"Flip", value, path.c_str());
   return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
@@ -4870,6 +4897,9 @@ void ApplyState(const TinyState& state) {
     g_cornerRadius = state.radius;  // the shape is part of what the file froze
     ApplyPageCorner();
   }
+  g_flipH = (state.flip & 1) != 0;  // the mirror is part of the window the file froze too
+  g_flipV = (state.flip & 2) != 0;
+  ApplyFlip();
   if (state.keyRange >= 0) {
     UseStateKeyRange(state.keyRange);
   }
@@ -4921,6 +4951,7 @@ void SaveState() {
   state.pinned = g_pinned ? 1 : 0;
   state.radius = g_cornerRadius;
   state.noHide = g_noHide ? 1 : 0;
+  state.flip = (g_flipH ? 1 : 0) | (g_flipV ? 2 : 0);
   state.container = g_container;  // the copy comes back in the jar it was photographed in
   if (g_controller) {
     double zoom = 1.0;
@@ -5187,6 +5218,13 @@ void OpenNewInstance(const std::wstring& url, bool carryKey) {
     wsprintfW(corners, L" --radius %d", g_cornerRadius);
     arguments += corners;
   }
+  // The mirror is a property of the window too: a copy opens the same way round.
+  if (g_flipH) {
+    arguments += L" --flip-h";
+  }
+  if (g_flipV) {
+    arguments += L" --flip-v";
+  }
   // A copy is a copy of this window, so it keeps the answer to hiding too; a link opened from it is
   // a new window and does not.
   if (carryKey && g_noHide) {
@@ -5332,6 +5370,17 @@ class DropTarget : public IDropTarget {
   POINT ClientPoint(POINTL at) const {
     POINT point = {at.x, at.y};
     ScreenToClient(window_, &point);
+    if (window_ == g_window) {
+      RECT client = {};
+      if (GetClientRect(window_, &client)) {
+        if (g_flipH) {
+          point.x = client.right - 1 - point.x;
+        }
+        if (g_flipV) {
+          point.y = client.bottom - 1 - point.y;
+        }
+      }
+    }
     return point;
   }
 
@@ -5479,6 +5528,34 @@ void UpdateWindowClip() {
   g_wincomp.webView.Clip(g_wincomp.clip);
 }
 
+// Mirrors the engine's visual around the window. The clip is the same superellipse on both axes, so
+// the outline does not change; the input is mirrored in SendMouseTo and the drop target so the page
+// still answers exactly where it is seen.
+void ApplyFlip() {
+  if (!g_wincomp.webView) {
+    return;
+  }
+  if (!g_flipH && !g_flipV && !g_flipApplied) {
+    return;  // the engine starts unmirrored; touching the root for an identity matrix stalls it
+  }
+  RECT client = {};
+  if (!GetClientRect(g_window, &client)) {
+    return;
+  }
+  const double scale = (double)WindowDpi(g_window) / 96.0;
+  const float width = (float)((client.right - client.left) / scale);
+  const float height = (float)((client.bottom - client.top) / scale);
+  winrt::Windows::Foundation::Numerics::float4x4 matrix = {};
+  matrix.m11 = g_flipH ? -1.0f : 1.0f;
+  matrix.m22 = g_flipV ? -1.0f : 1.0f;
+  matrix.m33 = 1.0f;
+  matrix.m44 = 1.0f;
+  matrix.m41 = g_flipH ? width : 0.0f;
+  matrix.m42 = g_flipV ? height : 0.0f;
+  g_wincomp.webView.TransformMatrix(matrix);
+  g_flipApplied = g_flipH || g_flipV;
+}
+
 // The modern compositor hosts the engine: a DesktopWindowTarget, a container for the page and one
 // geometric clip. The strip keeps DirectComposition, which is all it needs for a straight rectangle.
 bool StartComposition() {
@@ -5531,6 +5608,7 @@ bool StartComposition() {
       return false;
     }
     UpdateWindowClip();
+    ApplyFlip();
     return true;
   } catch (const winrt::hresult_error& error) {
     ReportFailure(L"Windows.UI.Composition", error.code());
@@ -5790,6 +5868,7 @@ void TeardownEngine() {
   g_composition.Reset();
   g_wincomp = WinComposition{};
   g_engineBoundsValid = false;
+  g_flipApplied = false;
   g_pageCursor = nullptr;
 }
 
@@ -5874,6 +5953,19 @@ void SendMouseTo(ICoreWebView2CompositionController* composition, HWND window, U
     default:
       return;
   }
+  // The visual is mirrored on the flipped axes; the engine must hit-test the page at the point the
+  // user is actually looking at. The strip is a separate engine and is never flipped.
+  if (window == g_window) {
+    RECT client = {};
+    if (GetClientRect(window, &client)) {
+      if (g_flipH) {
+        point.x = client.right - 1 - point.x;
+      }
+      if (g_flipV) {
+        point.y = client.bottom - 1 - point.y;
+      }
+    }
+  }
   // The buttons held have to travel with EVERY event, not only with the press: a move that does
   // not say the left button is still down is read as a plain hover, which is why dragging over
   // text selected nothing. Shift and Control go too, so extending a selection works.
@@ -5927,6 +6019,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         g_engineBounds = bounds;
         g_engineBoundsValid = true;
         UpdateWindowClip();  // the compositor's superellipse follows the new client rectangle
+        ApplyFlip();         // ... and the mirror keeps the same width and height
         // Re-fitting on every step of a drag re-zooms and re-measures the page at each pixel, which
         // makes the resize crawl and re-rasterise constantly. Wait for the drag to settle instead:
         // until then the page keeps the zoom it already had.
@@ -6978,6 +7071,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else if (option == L"--nohide") {
       g_noHide = true;  // a duplicate of a window that may not be hidden
+    } else if (option == L"--flip-h") {
+      g_flipH = true;  // no value: it is a switch like --nohide
+    } else if (option == L"--flip-v") {
+      g_flipV = true;
     } else if (option == L"--container") {
       // Quoted by whoever sends it, because a container name may carry a space.
       std::wstring name;
@@ -7021,6 +7118,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       if (state.radius >= 0) {
         g_cornerRadius = state.radius;  // ... and with the shape it carries
       }
+      g_flipH = (state.flip & 1) != 0;  // ... and the mirror it carries
+      g_flipV = (state.flip & 2) != 0;
       if (state.noHide >= 0) {
         g_noHide = state.noHide != 0;  // ... and its answer to hiding
       }

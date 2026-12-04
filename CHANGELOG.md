@@ -1,5 +1,13 @@
 # Novedades
 
+## 1.1.26 - 2026-12-04
+
+- **Voltear la ventana.** `Ctrl+Alt+H` espeja el render horizontalmente y `Ctrl+Alt+V` verticalmente;
+  el contenido se ve al revés, pero la entrada se invierte en el mismo eje, así los clics, el scroll,
+  el arrastre y el arrastre de archivos siguen cayendo donde se ven. El recorte y el halo no cambian.
+- El volteo se guarda en el `.to` (`Flip`, bits H/V) y se copia al duplicar (`--flip-h`, `--flip-v`).
+- La versión sube a **1.1.26**.
+
 ## 1.1.25 - 2026-12-04
 
 - **La curvatura de las esquinas vive en el compositor.** La ventana pasa de DirectComposition a
