@@ -131,13 +131,15 @@ constexpr wchar_t kRuntimeUrl[] = L"https://go.microsoft.com/fwlink/p/?LinkId=21
 constexpr wchar_t kBootstrapperName[] = L"MicrosoftEdgeWebview2Setup.exe";
 
 HWND g_window = nullptr;
+// The halo's own window: an invisible surface that covers the outside band and answers the cursor.
+// It is owned by g_window, so it follows the window's z-order and goes away with it.
+HWND g_haloWindow = nullptr;
 bool g_picking = false;       // eyedropper armed, waiting for the click
 // The colours this window is keying, in the order they were picked. An empty list is the plain
 // window; picking a colour that is already here takes it out, so one can go without clearing the rest.
 std::vector<COLORREF> g_keyColours;
-// Sin colores keyed el motor va en hosting con ventana (ahi el arrastre de archivos funciona);
-// con transparencia obliga a composicion. Cambiar de modo recrea el motor y recarga la pagina,
-// conservando el sitio y el zoom que tenia.
+// The page and zoom the next engine has to reopen with: another container closes and creates the
+// engine, and the window keeps its size and its zoom.
 std::wstring g_pendingTarget;  // lo que hay que cargar al recrear el motor
 bool g_pendingSet = false;     // ... y si hay algo pendiente (la barra es un pendiente vacio)
 double g_restoreZoom = 1.0;    // ... y el zoom que tenia la pagina
@@ -208,11 +210,10 @@ std::wstring g_container;
 // Kept until the create call that asked for it has returned: the engine reads the options after the
 // handler ends, and the next engine replaces it.
 ComPtr<ICoreWebView2ControllerOptions> g_controllerOptions;
-// Resizing and moving the window are driven from HERE, never from the page. Over a scrollbar the
-// engine hands the drag to the scrollbar and the page stops seeing the mouse entirely (measured:
-// no movement arrived, and not even the hover cursor), so a page-side resize cannot cover that
-// strip. A low level mouse hook sees the input before anything can take it -- the same trick the
-// global shortcuts use -- and the page is left with nothing to do about window geometry.
+// Resizing and moving the window are driven from HERE, never from the page. The resize lives in a
+// narrow band OUTSIDE the visible shape, so the page keeps every click on its own edge and its
+// scrollbar; a low level mouse hook is what sees those points before the window underneath, and the
+// page is left with nothing to do about window geometry.
 std::wstring g_url;
 // How many documents this window has really put on screen. The engine's own "can go back" is true as
 // soon as a page touches its history while it loads -- WhatsApp Web does -- and going back there is a
@@ -517,13 +518,9 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 </script></body></html>
 )HTML";
 
-// Document-start script for every page: keep the bar reachable, stop target=_blank from
-// asking for a popup window the host does not have, and move the window on Alt+drag (the
-// host never sees mouse input that the engine already consumed).
-// Document-start script for every page: keep the bar reachable, and stop target=_blank from
-// asking for a popup window the host does not have. Window geometry is the HOST's job, not the
-// page's: over a scrollbar the engine stops sending the page any mouse at all, so a page-side
-// resize could never cover that strip (see the mouse hook above).
+// Document-start script for every page: keep the bar reachable and stop target=_blank from asking
+// for a popup window the host does not have. Window geometry is the HOST's job, not the page's:
+// resizing lives in the halo outside the page, so the page keeps its own mouse and its own cursor.
 constexpr wchar_t kPageScript[] = LR"JS((function () {
   function post(message) {
     try { window.chrome.webview.postMessage(message); } catch (err) { }
@@ -543,48 +540,6 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
       post("S");
     }
   }, true);
-  // The cursor on the window's edges belongs to the page, because CSS is the one thing the engine
-  // obeys: the host cannot set it (the engine's own cursor handling wins), which was measured. The
-  // host still owns the drag itself -- over a scrollbar the page never sees the mouse.
-  //
-  // The state is a stylesheet of our own and never a class on <html>: every framework owns that
-  // attribute and rewrites it on each render, and the class was gone before the pointer moved again
-  // (measured: with the class rewritten the resize cursor never came back).
-  var cursorStyle = null;
-  var cursorEdge = "";
-  function applyCursor() {
-    if (!document.head) { return; }
-    if (!cursorStyle) {
-      cursorStyle = document.createElement("style");
-      cursorStyle.id = "tiny-edge-cursor";
-    }
-    if (!cursorStyle.isConnected) { document.head.appendChild(cursorStyle); }
-    if (!cursorEdge) {
-      if (cursorStyle.textContent) { cursorStyle.textContent = ""; }
-      return;
-    }
-    var shape = (cursorEdge === "n" || cursorEdge === "s") ? "ns-resize"
-              : (cursorEdge === "w" || cursorEdge === "e") ? "ew-resize"
-              : (cursorEdge === "nw" || cursorEdge === "se") ? "nwse-resize" : "nesw-resize";
-    // Every element, plus the scrollbar the engine draws itself: over one of those strips the page is
-    // never told where the pointer is, and the resize cursor used to vanish exactly there.
-    var targets = ["html", "html *", "html::-webkit-scrollbar", "html ::-webkit-scrollbar",
-                   "html::-webkit-scrollbar-thumb", "html ::-webkit-scrollbar-thumb"];
-    var out = "";
-    for (var i = 0; i < targets.length; i++) {
-      out += targets[i] + "{cursor:" + shape + " !important}";
-    }
-    if (cursorStyle.textContent !== out) { cursorStyle.textContent = out; }
-  }
-  // A re-render of the whole document can take the stylesheet with it; the pointer over the edge puts
-  // it back. No timer: while the pointer is anywhere else this costs nothing.
-  document.addEventListener("pointermove", function () {
-    if (cursorEdge && (!cursorStyle || !cursorStyle.isConnected)) { applyCursor(); }
-  }, true);
-  // Only the host decides this. It sees the mouse everywhere -- including over a scrollbar, which the
-  // page is never told about -- and it knows where the corners reach; the page's own version of that
-  // sum could disagree and fight it.
-  window.__tinybrowserSetEdge = function (edge) { cursorEdge = edge || ""; applyCursor(); };
 )JS" LR"JS(
   // The rounded corners: a composition window cannot carry a window region, so the page clips itself
   // with the same superellipse, in its own pixels. A CSS clip is rasterized with antialiasing -- that
@@ -770,7 +725,7 @@ std::wstring UserDataFolder() {
 }
 
 void ResizeIfCanonical(int width, int height);  // defined with the placement helpers below
-void PublishEdgeCursor(int edges);  // tells the page which edge the pointer is on
+void SetHaloCursor(int edges);  // the resize cursor over the band outside the window
 
 // Ctrl+wheel zoom is a feature on a page and a nuisance on the bar: it would shrink the bar's
 // own controls by hand, which is exactly what we just stopped the fit from doing.
@@ -827,6 +782,7 @@ void RefreshStripAddress();    // the strip's field follows the page while the s
 void RefreshStripHistory();    // ... and so do its back and forward buttons
 void ShowPagePanel(const wchar_t* which);  // options over the page, without leaving it
 void SetPinned(bool on);       // per window: over every other window, or an ordinary one
+void UpdateHaloOverlay();      // the invisible surface that owns the outside band's cursor
 void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
 void DestroyStrip();
 
@@ -892,6 +848,7 @@ constexpr double kCornerExponent = 5.0;
 // a region could cut, and a CSS clip is the only shape here that the rasterizer antialiases. The page
 // gets the same superellipse, in its own pixels, and draws it around the viewport.
 void ApplyPageCorner() {
+  UpdateHaloOverlay();  // the band's inner edge follows the radius, whether or not a page is up
   if (!g_webview) {
     return;
   }
@@ -2416,14 +2373,26 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
 
 
 
-// How close to the window's own edge counts as grabbing it, in physical pixels. Six rather than
-// four: on a window this small the point to resize from was needlessly hard to find with a mouse.
-constexpr int kEdge = 6;
-// How far a corner reaches, per side. The straight edges are grabbed along the whole window, so a
-// narrow band costs nothing there; the corners are the handle that gets used most and used to be a
-// few pixels, where a small drift towards one of the sides switched the pointer to the axis shape.
-constexpr int kCorner = 14;
+// The resize lives mostly OUTSIDE the visible shape: a halo this wide, in layout pixels, plus the
+// first pixel inside the edge (kHaloInner), so the border the pointer lands on is grabbable too.
+constexpr int kHalo = 4;
+// The first layout pixel inside the visible edge is a handle too: that is the pixel the pointer
+// lands on when it is "on the border", and the window owns it, so the cursor can stay stable there.
+constexpr int kHaloInner = 1;
+// How much of the border at a square corner is diagonal, measured along each side from the vertex.
+constexpr int kCornerGrab = 30;
+// A normal within this slope of an axis is that axis: tan(22.5 degrees), the sectors Windows uses
+// for its own sizing borders.
+constexpr double kAxisNormal = 0.4142135623730950;
 
+extern HWND g_stripWindow;  // the floating strip is this window's own surface
+
+// The centre of the corner the point belongs to, or false when it is not in a corner square.
+bool CornerCentre(int x, int y, int width, int height, int radius, int* centreX, int* centreY) {
+  *centreX = x < radius ? radius : (x >= width - radius ? width - radius : -1);
+  *centreY = y < radius ? radius : (y >= height - radius ? height - radius : -1);
+  return *centreX >= 0 && *centreY >= 0;
+}
 
 bool InsideWindow(POINT point) {
   RECT rect = {};
@@ -2443,11 +2412,8 @@ bool InsideWindow(POINT point) {
   const int y = point.y - rect.top;
   const int width = rect.right - rect.left;
   const int height = rect.bottom - rect.top;
-  // A corner is the same superellipse the region is cut with, centred on the point radius in from
-  // each edge; the straight bands between them are always inside.
-  const int centreX = x < radius ? radius : (x >= width - radius ? width - radius : -1);
-  const int centreY = y < radius ? radius : (y >= height - radius ? height - radius : -1);
-  if (centreX < 0 || centreY < 0) {
+  int centreX = 0, centreY = 0;
+  if (!CornerCentre(x, y, width, height, radius, &centreX, &centreY)) {
     return true;
   }
   const double nx = std::fabs(static_cast<double>(x - centreX)) / radius;
@@ -2455,30 +2421,246 @@ bool InsideWindow(POINT point) {
   return std::pow(nx, kCornerExponent) + std::pow(ny, kCornerExponent) <= 1.0;
 }
 
-int EdgesAt(POINT point) {
-  RECT rect = {};
-  if (!InsideWindow(point) || !GetWindowRect(g_window, &rect)) {
+// How far a point is from the corner curve, in physical pixels, and whether it is inside the
+// visible shape. Near the curve the first-order distance to the implicit equation is accurate, and
+// the halo is only a handful of pixels wide.
+double CornerDistance(int x, int y, int centreX, int centreY, int radius, bool* inside) {
+  const double ax = std::fabs(static_cast<double>(x - centreX)) / radius;
+  const double ay = std::fabs(static_cast<double>(y - centreY)) / radius;
+  const double q = std::pow(ax, kCornerExponent) + std::pow(ay, kCornerExponent);
+  *inside = q <= 1.0;
+  const double gx = std::pow(ax, kCornerExponent - 1.0);
+  const double gy = std::pow(ay, kCornerExponent - 1.0);
+  const double gradient = kCornerExponent / radius * std::sqrt(gx * gx + gy * gy);
+  return gradient < 1e-9 ? 1e9 : std::fabs(q - 1.0) / gradient;
+}
+
+// A point on the rounded border asks for the axis its outward normal points at; only the middle of
+// the curve is diagonal. That is what keeps a capsule's short side resizable one axis at a time.
+int CornerNormalEdges(int dx, int dy, int radius) {
+  const double ax = std::fabs(static_cast<double>(dx)) / radius;
+  const double ay = std::fabs(static_cast<double>(dy)) / radius;
+  const double gx = std::pow(ax, kCornerExponent - 1.0);
+  const double gy = std::pow(ay, kCornerExponent - 1.0);
+  if (gy <= kAxisNormal * gx) {
+    return dx < 0 ? 4 : 8;
+  }
+  if (gx <= kAxisNormal * gy) {
+    return dy < 0 ? 1 : 2;
+  }
+  return (dy < 0 ? 1 : 2) | (dx < 0 ? 4 : 8);
+}
+
+// A square (or barely rounded) corner keeps the diagonal for the first kCornerGrab pixels along
+// each side, outside the window; the rest of the side is axial. One side per axis, nearest first,
+// so two corner zones meeting on a small window never cancel the width and the height at once.
+int CornerStraightEdges(int x, int y, int width, int height) {
+  return (y * 2 < height ? 1 : 2) | (x * 2 < width ? 4 : 8);
+}
+
+int StraightCornerSide(int x, int y, int width, int height, bool vertical) {
+  // The side the diagonal turns towards when the 30 px reach is added on this axis.
+  if (vertical) {
+    return x * 2 < width ? 4 : 8;
+  }
+  return y * 2 < height ? 1 : 2;
+}
+
+// The resize edge a point asks for, or zero when the point is not on the halo. The band is outside
+// the visible shape, plus the first layout pixel inside it: the outside part keeps the page's
+// scrollbar and links free, and the inside pixel is the visible border the pointer lands on, where
+// the window itself owns the cursor and can show it without the desktop overwriting it.
+int HaloEdgesAt(POINT point) {
+  if (!g_window) {
     return 0;
   }
-  const int fromLeft = point.x - rect.left;
-  const int fromRight = rect.right - point.x;
-  const int fromTop = point.y - rect.top;
-  const int fromBottom = rect.bottom - point.y;
-  // Inside a corner the diagonal is kept for the whole corner square, taking the nearest side of
-  // each axis, so drifting a little towards one edge does not lose it.
-  const bool nearSideX = fromLeft < kCorner || fromRight < kCorner;
-  const bool nearSideY = fromTop < kCorner || fromBottom < kCorner;
-  if (nearSideX && nearSideY) {
-    return (fromTop <= fromBottom ? 1 : 2) | (fromLeft <= fromRight ? 4 : 8);
+  RECT rect = {};
+  if (!GetWindowRect(g_window, &rect)) {
+    return 0;
   }
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  const int x = point.x - rect.left;
+  const int y = point.y - rect.top;
+  const bool outLeft = x < 0;
+  const bool outRight = x >= width;
+  const bool outTop = y < 0;
+  const bool outBottom = y >= height;
+  const bool outside = outLeft || outRight || outTop || outBottom;
+  const int radius = CornerRadiusPx();
+  const int halo = ScaleForDpi(kHalo, WindowDpi(g_window));
+  const int inner = ScaleForDpi(kHaloInner, WindowDpi(g_window));
+  const int grab = ScaleForDpi(kCornerGrab, WindowDpi(g_window));
+  int centreX = 0, centreY = 0;
+  const bool inCorner =
+      radius > 0 && CornerCentre(x, y, width, height, radius, &centreX, &centreY);
+  if (inCorner) {
+    bool insideCurve = false;
+    const double distance = CornerDistance(x, y, centreX, centreY, radius, &insideCurve);
+    const int limit = insideCurve ? inner : halo;
+    if (distance > limit) {
+      return 0;
+    }
+    return radius >= grab ? CornerNormalEdges(x - centreX, y - centreY, radius)
+                          : CornerStraightEdges(x, y, width, height);
+  }
+  if (!outside) {
+    // Only the first layout pixel inside the visible edge is a handle; the rest of the page owns
+    // the point.
+    int edges = 0;
+    if (y < inner) {
+      edges |= 1;
+    }
+    if (height - y <= inner) {
+      edges |= 2;
+    }
+    if (x < inner) {
+      edges |= 4;
+    }
+    if (width - x <= inner) {
+      edges |= 8;
+    }
+    if (!edges) {
+      return 0;
+    }
+    if (radius < grab) {
+      if ((edges & (1 | 2)) && (x < grab || width - x < grab)) {
+        edges |= StraightCornerSide(x, y, width, height, true);
+      }
+      if ((edges & (4 | 8)) && (y < grab || height - y < grab)) {
+        edges |= StraightCornerSide(x, y, width, height, false);
+      }
+    }
+    return edges;
+  }
+  // Outside the rectangle and clear of the corner squares: the shape here is a straight side.
+  int distance = 0;
   int edges = 0;
-  if (fromTop < kEdge) edges |= 1;        // north
-  if (fromBottom <= kEdge) edges |= 2;    // south
-  if (fromLeft < kEdge) edges |= 4;       // west
-  if (fromRight <= kEdge) edges |= 8;     // east
+  if (outLeft) {
+    const int offset = rect.left - point.x;
+    if (offset > distance) distance = offset;
+    edges |= 4;
+  }
+  if (outRight) {
+    const int offset = point.x - rect.right + 1;
+    if (offset > distance) distance = offset;
+    edges |= 8;
+  }
+  if (outTop) {
+    const int offset = rect.top - point.y;
+    if (offset > distance) distance = offset;
+    edges |= 1;
+  }
+  if (outBottom) {
+    const int offset = point.y - rect.bottom + 1;
+    if (offset > distance) distance = offset;
+    edges |= 2;
+  }
+  if (distance > halo) {
+    return 0;
+  }
+  if (radius < grab) {
+    if ((outTop || outBottom) && (x < grab || width - x < grab)) {
+      edges |= StraightCornerSide(x, y, width, height, true);
+    }
+    if ((outLeft || outRight) && (y < grab || height - y < grab)) {
+      edges |= StraightCornerSide(x, y, width, height, false);
+    }
+  }
   return edges;
 }
 
+// Whether the pointer, in this window's halo, belongs to this copy. Outside the rectangle
+// WindowFromPoint answers with whatever is behind, so the z-order rule of the left press still
+// applies: a copy that is behind what the pointer is on does not answer. When two haloes cross, the
+// closest copy owns the point; letting both answer would resize whichever hook Windows ran first.
+bool WindowIsAbove(HWND a, HWND b) {
+  for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+    if (!IsWindowVisible(window)) {
+      continue;
+    }
+    if (window == a) {
+      return true;
+    }
+    if (window == b) {
+      return false;
+    }
+  }
+  return false;
+}
+
+int RectDistance(HWND window, POINT point) {
+  RECT rect = {};
+  if (!GetWindowRect(window, &rect)) {
+    return 1 << 30;
+  }
+  int dx = 0, dy = 0;
+  if (point.x < rect.left) {
+    dx = rect.left - point.x;
+  } else if (point.x >= rect.right) {
+    dx = point.x - rect.right + 1;
+  }
+  if (point.y < rect.top) {
+    dy = rect.top - point.y;
+  } else if (point.y >= rect.bottom) {
+    dy = point.y - rect.bottom + 1;
+  }
+  return dx > dy ? dx : dy;
+}
+
+bool HaloOwnedHere(POINT point) {
+  const HWND under = WindowFromPoint(point);
+  if (!under) {
+    return false;
+  }
+  const HWND root = GetAncestor(under, GA_ROOT);
+  if (!root) {
+    return false;
+  }
+  if (root == g_window) {
+    return true;
+  }
+  if (root == g_haloWindow) {
+    // The outside band's own surface: it only exists while this copy is above what is behind it, so
+    // the point really belongs to this window's halo and not to another app.
+    return true;
+  }
+  if (root == g_stripWindow) {
+    return false;  // the strip is another surface of this copy, with its own clicks
+  }
+  wchar_t name[64] = {};
+  const bool anotherCopy =
+      GetClassNameW(root, name, ARRAYSIZE(name)) > 0 && std::wcscmp(name, kWindowClass) == 0;
+  if (anotherCopy) {
+    return false;  // its page is what the pointer is on; its own hook decides
+  }
+  if (!WindowIsAbove(g_window, root)) {
+    return false;  // this copy is behind what the pointer is on
+  }
+  CollectInstances();
+  int closest = 1 << 30;
+  HWND owner = nullptr;
+  for (HWND peer : g_instances) {
+    if (!IsWindowVisible(peer)) {
+      continue;
+    }
+    // A copy behind the window under the pointer is not visible there and does not compete.
+    if (peer != g_window && !WindowIsAbove(peer, root)) {
+      continue;
+    }
+    const int distance = RectDistance(peer, point);
+    if (distance < closest || (distance == closest && owner && WindowIsAbove(peer, owner))) {
+      closest = distance;
+      owner = peer;
+    }
+  }
+  return owner == g_window;
+}
+
+// The under window (the desktop, or whatever is behind the halo) resets the cursor with its own
+// WM_SETCURSOR, so a single SetCursor from the mouse hook does not last. The overlay window owns
+// that point instead: it is the window under the pointer, so its WM_SETCURSOR is the one that
+// decides, and it sets the same cursor the hook does. No timer and no per-move enumeration.
 void EdgeChars(int edges) {
   g_resizeEdge[0] = 0;
   g_resizeEdge[1] = 0;
@@ -2930,12 +3112,11 @@ void MoveTo(POINT point) {
   SetWindowPos(g_window, nullptr, target.left, target.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-// The hook sees the mouse before the engine's scrollbars do, and swallowing an event here is what
-// makes the strip behave like a window border instead of like a page: the press never reaches the
-// scrollbar, and during a drag nothing else on the system reacts.
+// The hook sees the mouse before the page does, and swallowing a press in the halo is what makes
+// the band outside the window behave like a border: the page never sees it, and during a drag
+// nothing else on the system reacts.
 // The strip's window lives with the rest of the strip, further down: the hook has to recognise it as
 // this window's own surface, because the extra buttons work over the strip too.
-extern HWND g_stripWindow;
 
 LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
   if (code == HC_ACTION && g_window) {
@@ -2996,64 +3177,79 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
         }
         // The move is passed on instead of being swallowed: swallowing it stopped the system from
         // moving the cursor at all, so the pointer froze at the press while the window chased
-        // coordinates the user could not see. Only the press has to be swallowed (that is what
-        // keeps the scrollbar from taking it); the moves belong to the system.
+        // coordinates the user could not see. Only the press has to be swallowed (a halo press must
+        // not reach the window behind); the moves belong to the system.
         return CallNextHookEx(nullptr, code, wparam, lparam);
       }
-      // Hover moves are left alone so the page keeps its hover, but the edge is published to it:
-      // over a scrollbar the page is never given the mouse, and that strip is exactly where the
-      // resize cursor disappeared. Only on a change, so a move costs nothing.
+      // Hover moves are left alone so the page keeps its hover. The resize cursor only exists on
+      // the halo; the host sets it itself. Ownership is checked when the edge changes, not on every
+      // move: enumerating the copies per move made the hook slow and the resize unreliable.
       static int lastHoverEdge = 0;
-      const int hover = EdgesAt(point);
+      static bool hoverOwned = false;
+      const int hover = HaloEdgesAt(point);
       if (hover != lastHoverEdge) {
         lastHoverEdge = hover;
-        PublishEdgeCursor(hover);
+        hoverOwned = hover != 0 && HaloOwnedHere(point);
+      }
+      if (hover && hoverOwned) {
+        SetHaloCursor(hover);
       }
       return CallNextHookEx(nullptr, code, wparam, lparam);
     }
     if (wparam == WM_LBUTTONDOWN) {
-      // Only a press that really lands on this window is its own. The hook sees the whole desktop,
-      // and an unpinned window can be covered by another one: a click on whatever is in front of it
-      // was swallowed here and became a resize of the hidden window behind, which the user reads as
-      // "it shrinks by itself when I click outside it" and only ever sees without the pin.
-      const HWND pressed = WindowFromPoint(point);
-      if (!pressed || GetAncestor(pressed, GA_ROOT) != g_window) {
+      const bool inside = InsideWindow(point);
+      const int halo = HaloEdgesAt(point);
+      if (!inside && !halo) {
+        return CallNextHookEx(nullptr, code, wparam, lparam);
+      }
+      // Only a press that really lands on this window is its own. A page press must be over the
+      // page; a halo press must own the point under the same z-order rule, because the halo lies
+      // outside the rectangle and WindowFromPoint answers with whatever is behind.
+      if (inside) {
+        const HWND pressed = WindowFromPoint(point);
+        if (!pressed || GetAncestor(pressed, GA_ROOT) != g_window) {
+          return CallNextHookEx(nullptr, code, wparam, lparam);
+        }
+      } else if (!HaloOwnedHere(point)) {
         return CallNextHookEx(nullptr, code, wparam, lparam);
       }
       // Ctrl+click is the one gesture the page cannot claim for itself: the engine reports it as a
-      // new window, and the host is the one that decides where that window goes. Arm on the press,
-      // so a page calling window.open without a real click finds nothing to spend.
-      const bool ctrlDown =
-          GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0;
-      if (ctrlDown) {
-        g_ctrlClickArmed = true;
-        g_ctrlClickTick = GetTickCount64();
+      // new window, and the host is the one that decides where that window goes. Arm on a press on
+      // the page; a halo press is a resize, including the first pixel inside the border.
+      if (inside && !halo) {
+        const bool ctrlDown =
+            GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0;
+        if (ctrlDown) {
+          g_ctrlClickArmed = true;
+          g_ctrlClickTick = GetTickCount64();
+        } else {
+          g_ctrlClickArmed = false;
+        }
       } else {
         g_ctrlClickArmed = false;
       }
-      // Any press inside the window starts a gesture -- an edge, Alt anywhere, or a drag the bar
-      // reports as deltas -- so the other copies are read once, right here. With the rule
-      // off there is nothing to compare against, so the enumeration is skipped entirely.
-      if (g_blockOverlap) {
-        SnapshotNeighbours();
-      }
-      const int edges = EdgesAt(point);
       // Alt moves the window from ANYWHERE in it -- that is what the README promises -- so with Alt
       // held the edges are not consulted at all. Treating an Alt press on an edge as a resize made
-      // the window obey the wrong gesture and snap back when the size hit its minimum.
+      // the window obey the wrong gesture and snap back when the size hit its minimum. A press on
+      // the outside halo has no page in it, so Alt there is still a resize; the first pixel inside
+      // the border moves like the rest of the page.
       // The keyboard is asked live: a key-up can be missed (a hook the system drops, a release that
       // never arrives) and a remembered flag would then stick, turning every press into a move and
       // leaving the window with no way to be resized.
       const bool altDown = GetAsyncKeyState(VK_LMENU) < 0 || GetAsyncKeyState(VK_RMENU) < 0;
-      const bool moves = altDown && InsideWindow(point);
-      if (!edges && !moves) {
+      const bool moves = altDown && inside;
+      if (!halo && !moves) {
         return CallNextHookEx(nullptr, code, wparam, lparam);
+      }
+      // A gesture that really starts reads the neighbours once; a plain page click does not.
+      if (g_blockOverlap) {
+        SnapshotNeighbours();
       }
       g_lastMove = point;
       g_dragActive = true;
       g_dragMoves = moves;
-      EdgeChars(moves ? 0 : edges);
-      return 1;  // the scrollbar never sees this press
+      EdgeChars(moves ? 0 : halo);
+      return 1;  // the page or the window behind never sees this press
     }
     if (wparam == WM_LBUTTONUP && g_dragActive) {
       g_dragActive = false;
@@ -3265,29 +3461,259 @@ void FitPageWidth() {
           .Get());
 }
 
-// The page cannot measure the window on its own (the fitted layout is 746 CSS px wide inside 160
-// physical), so it is told the size it is living in and uses that for the edge cursor.
-// Tells the page which edge the pointer is on, so its CSS can show the resize cursor there. The
-// page cannot work this out for itself over a scrollbar: the engine never gives it the mouse there.
-void PublishEdgeCursor(int edges) {
-  if (!g_webview || g_dragActive) {
+// The resize cursor over the halo. Those points are outside the page's shape, so the page never
+// sees the mouse there and cannot set a cursor; the host sets the standard one itself.
+void SetHaloCursor(int edges) {
+  if (!edges) {
     return;
   }
-  const bool vertical = (edges & 1) || (edges & 2);
-  const bool horizontal = (edges & 4) || (edges & 8);
-  const wchar_t* name = L"";
-  if (vertical && horizontal) {
-    // The page names a diagonal by its two sides ("nw", "se"), not by the cursor they produce.
-    const bool downRight = ((edges & 1) && (edges & 4)) || ((edges & 2) && (edges & 8));
-    name = downRight ? L"nw" : L"ne";
-  } else if (vertical) {
-    name = (edges & 1) ? L"n" : L"s";
-  } else if (horizontal) {
-    name = (edges & 4) ? L"w" : L"e";
+  static const HCURSOR vertical = LoadCursor(nullptr, IDC_SIZENS);
+  static const HCURSOR horizontal = LoadCursor(nullptr, IDC_SIZEWE);
+  static const HCURSOR downRight = LoadCursor(nullptr, IDC_SIZENWSE);
+  static const HCURSOR downLeft = LoadCursor(nullptr, IDC_SIZENESW);
+  const bool northSouth = (edges & 1) || (edges & 2);
+  const bool eastWest = (edges & 4) || (edges & 8);
+  HCURSOR cursor = nullptr;
+  if (northSouth && eastWest) {
+    const bool mainDiagonal = ((edges & 1) && (edges & 4)) || ((edges & 2) && (edges & 8));
+    cursor = mainDiagonal ? downRight : downLeft;
+  } else if (northSouth) {
+    cursor = vertical;
+  } else if (eastWest) {
+    cursor = horizontal;
   }
-  wchar_t script[96] = {};
-  wsprintfW(script, L"window.__tinybrowserSetEdge&&window.__tinybrowserSetEdge('%ws');", name);
-  g_webview->ExecuteScript(script, nullptr);
+  if (cursor) {
+    SetCursor(cursor);
+  }
+}
+
+constexpr wchar_t kHaloClass[] = L"TinyBrowserHalo";
+
+// The visible shape as a polygon, in the coordinates of the window that asks for it. The page
+// clips its corners with the same superellipse, so the overlay's inner edge and the visible edge
+// are the same curve.
+std::vector<POINT> VisibleShapePoints(int left, int top, int width, int height, int radius) {
+  std::vector<POINT> points;
+  if (width <= 0 || height <= 0) {
+    return points;
+  }
+  const int most = (width < height ? width : height) / 2;
+  if (radius > most) {
+    radius = most;
+  }
+  if (radius <= 0) {
+    points.push_back({left, top});
+    points.push_back({left + width, top});
+    points.push_back({left + width, top + height});
+    points.push_back({left, top + height});
+    return points;
+  }
+  const double exponent = 2.0 / kCornerExponent;
+  constexpr int steps = 48;
+  points.reserve(4 * (steps + 1));
+  auto arc = [&](double centreX, double centreY, double from, double to) {
+    for (int i = 0; i <= steps; ++i) {
+      const double angle = from + (to - from) * i / steps;
+      const double c = std::cos(angle);
+      const double s = std::sin(angle);
+      const double x = centreX + radius * (c < 0 ? -1 : 1) * std::pow(std::fabs(c), exponent);
+      const double y = centreY + radius * (s < 0 ? -1 : 1) * std::pow(std::fabs(s), exponent);
+      points.push_back({static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))});
+    }
+  };
+  constexpr double pi = 3.14159265358979323846;
+  arc(left + radius, top + radius, pi, 1.5 * pi);                    // top-left: left -> top
+  arc(left + width - radius, top + radius, 1.5 * pi, 2.0 * pi);      // top-right: top -> right
+  arc(left + width - radius, top + height - radius, 0.0, 0.5 * pi);  // bottom-right: right -> bottom
+  arc(left + radius, top + height - radius, 0.5 * pi, pi);           // bottom-left: bottom -> left
+  return points;
+}
+
+// A convex polygon moved outward by offset, one vertex at a time along the bisector of its two
+// edge normals. The dense corner samples make the difference from the true offset sub-pixel.
+std::vector<POINT> OffsetShape(const std::vector<POINT>& points, int offset) {
+  std::vector<POINT> result;
+  const int count = static_cast<int>(points.size());
+  if (count < 3) {
+    return result;
+  }
+  result.reserve(count);
+  for (int i = 0; i < count; ++i) {
+    const POINT& previous = points[(i + count - 1) % count];
+    const POINT& current = points[i];
+    const POINT& next = points[(i + 1) % count];
+    const double dx1 = current.x - previous.x;
+    const double dy1 = current.y - previous.y;
+    const double dx2 = next.x - current.x;
+    const double dy2 = next.y - current.y;
+    const double len1 = std::sqrt(dx1 * dx1 + dy1 * dy1);
+    const double len2 = std::sqrt(dx2 * dx2 + dy2 * dy2);
+    double nx = 0.0;
+    double ny = 0.0;
+    if (len1 > 1e-9) {
+      nx += dy1 / len1;   // outward normal of a clockwise polygon
+      ny += -dx1 / len1;
+    }
+    if (len2 > 1e-9) {
+      nx += dy2 / len2;
+      ny += -dx2 / len2;
+    }
+    const double len = std::sqrt(nx * nx + ny * ny);
+    if (len < 1e-9) {
+      result.push_back(current);
+      continue;
+    }
+    result.push_back({current.x + static_cast<LONG>(std::lround(offset * nx / len)),
+                      current.y + static_cast<LONG>(std::lround(offset * ny / len))});
+  }
+  return result;
+}
+
+// The outside band's own window. The resize area is outside this window's rectangle, so the
+// desktop (or whatever is behind) is the window under the pointer there and answers WM_SETCURSOR
+// with its own arrow. This surface, owned by the window and clipped to the band with a window
+// region, is the window under the pointer instead: it answers with the resize cursor and the
+// desktop never gets a say. It is layered at alpha 1/255 so it is invisible but still hit-tested
+// (alpha 0 would be click-through), and WS_EX_NOACTIVATE keeps a click on it from stealing focus.
+LRESULT CALLBACK HaloProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_NCHITTEST:
+      // The window region is exactly the halo; every point that reaches the window is a resize
+      // point. Returning HTTRANSPARENT here would have to cross processes for the desktop and is
+      // not guaranteed to, so the region carries the shape instead.
+      return HTCLIENT;
+    case WM_SETCURSOR: {
+      if (g_picking) {
+        if (g_pickCursor) {
+          SetCursor(g_pickCursor);
+        }
+        return TRUE;
+      }
+      POINT at = {};
+      if (GetCursorPos(&at)) {
+        const int edges = HaloEdgesAt(at);
+        if (edges) {
+          SetHaloCursor(edges);
+          return TRUE;
+        }
+      }
+      break;
+    }
+    case WM_MOUSEACTIVATE:
+      return MA_NOACTIVATE;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_PAINT: {
+      PAINTSTRUCT paint = {};
+      BeginPaint(window, &paint);
+      EndPaint(window, &paint);
+      return 0;
+    }
+    case WM_NCDESTROY:
+      if (g_haloWindow == window) {
+        g_haloWindow = nullptr;
+      }
+      break;
+    default:
+      break;
+  }
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+void UpdateHaloOverlay() {
+  if (!g_window) {
+    if (g_haloWindow) {
+      ShowWindow(g_haloWindow, SW_HIDE);
+    }
+    return;
+  }
+  const bool visible = IsWindowVisible(g_window) && !IsIconic(g_window) && !g_closing;
+  if (!visible) {
+    if (g_haloWindow) {
+      ShowWindow(g_haloWindow, SW_HIDE);
+    }
+    return;
+  }
+  if (!g_haloWindow) {
+    WNDCLASSEXW windowClass = {};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = HaloProc;
+    windowClass.hInstance = GetModuleHandleW(nullptr);
+    windowClass.hCursor = nullptr;  // the band's cursor is set by HaloProc, never a class arrow
+    windowClass.hbrBackground = nullptr;
+    windowClass.lpszClassName = kHaloClass;
+    RegisterClassExW(&windowClass);
+    g_haloWindow = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kHaloClass,
+                                   L"", WS_POPUP, 0, 0, 10, 10, g_window, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+    if (!g_haloWindow) {
+      return;
+    }
+    SetLayeredWindowAttributes(g_haloWindow, 0, 1, LWA_ALPHA);
+  }
+  RECT rect = {};
+  if (!GetWindowRect(g_window, &rect)) {
+    return;
+  }
+  const int halo = ScaleForDpi(kHalo, WindowDpi(g_window));
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  const int outerWidth = width + 2 * halo;
+  const int outerHeight = height + 2 * halo;
+  const int radius = CornerRadiusPx();
+  // The band sits directly above its window and below whatever covers the window: inserting it at
+  // the top of the band would leave it floating over every app while the window itself is behind
+  // one. Its topmost state follows the window's pin, so the band never outranks a window that
+  // outranks its owner.
+  HWND above = GetWindow(g_window, GW_HWNDPREV);
+  if (above == g_haloWindow) {
+    above = GetWindow(g_haloWindow, GW_HWNDPREV);
+  }
+  HWND insertAfter = HWND_TOP;
+  if (g_pinned) {
+    SetWindowPos(g_haloWindow, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    insertAfter = above ? above : HWND_TOPMOST;
+  } else {
+    SetWindowPos(g_haloWindow, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (above && (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+      insertAfter = above;
+    }
+  }
+  SetWindowPos(g_haloWindow, insertAfter, rect.left - halo, rect.top - halo, outerWidth,
+               outerHeight, SWP_NOACTIVATE);
+  HRGN outer = nullptr;
+  HRGN inner = nullptr;
+  bool shaped = false;
+  const std::vector<POINT> innerPoints = VisibleShapePoints(halo, halo, width, height, radius);
+  if (innerPoints.size() >= 3) {
+    const std::vector<POINT> outerPoints = OffsetShape(innerPoints, halo);
+    if (outerPoints.size() >= 3) {
+      inner = CreatePolygonRgn(innerPoints.data(), static_cast<int>(innerPoints.size()), WINDING);
+      outer = CreatePolygonRgn(outerPoints.data(), static_cast<int>(outerPoints.size()), WINDING);
+      if (outer && inner && CombineRgn(outer, outer, inner, RGN_DIFF) != ERROR) {
+        shaped = SetWindowRgn(g_haloWindow, outer, TRUE) != 0;
+        if (shaped) {
+          outer = nullptr;  // the system owns it once SetWindowRgn succeeds
+        }
+      }
+    }
+  }
+  if (outer) {
+    DeleteObject(outer);
+  }
+  if (inner) {
+    DeleteObject(inner);
+  }
+  if (!shaped) {
+    // Without the ring the window would cover the page and eat its clicks: better no band at all.
+    ShowWindow(g_haloWindow, SW_HIDE);
+    return;
+  }
+  if (!IsWindowVisible(g_haloWindow)) {
+    ShowWindow(g_haloWindow, SW_SHOWNOACTIVATE);
+  }
 }
 
 
@@ -5358,13 +5784,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       return 0;
     case WM_SHOWWINDOW:
       // A hidden window takes its strip with it: the strip belongs to that window, it is not a
-      // window of its own.
+      // window of its own. The halo surface follows the same rule.
       if (!wparam) {
         HideStrip();
       }
+      UpdateHaloOverlay();
       break;
     case WM_WINDOWPOSCHANGED:
       RepositionStripIfShown();
+      UpdateHaloOverlay();
       break;
     case kHotkeyMessage:
       HandleHotkey((UINT)wparam, lparam);
@@ -5392,6 +5820,18 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       if (g_picking && g_pickCursor) {
         SetCursor(g_pickCursor);
         return TRUE;
+      }
+      // The first pixel inside the border is a resize handle too, and this is the window that owns
+      // it: answering here keeps the cursor stable where the page would otherwise put its own.
+      {
+        POINT at = {};
+        if (GetCursorPos(&at)) {
+          const int edges = HaloEdgesAt(at);
+          if (edges) {
+            SetHaloCursor(edges);
+            return TRUE;
+          }
+        }
       }
       if (LOWORD(lparam) == HTCLIENT && g_pageCursor) {
         // No child window to ask any more: the engine publishes the cursor it wants and this is the
@@ -6020,6 +6460,7 @@ void ApplyPinned() {
     ShowStrip();
   }
   RefreshStripPin();
+  UpdateHaloOverlay();  // the band is topmost only while its window is
 }
 
 void SetPinned(bool on) {
@@ -6494,6 +6935,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
 
   ShowWindow(g_window, showCommand);
   FitAndPlace();
+  UpdateHaloOverlay();
   // Opened by hand, the app should be ready to type in: the window comes forward and keeps the
   // keyboard focus, and the engine is reminded of it once the controller exists.
   SetForegroundWindow(g_window);

@@ -1,5 +1,23 @@
 # Novedades
 
+## 1.1.24 - 2026-12-03
+
+- **El resize vive en el borde.** Cada ventana tiene un halo invisible de 4 px por fuera de su forma
+  visible más el primer píxel hacia adentro (el borde que se ve): en los lados rectos es una banda
+  por fuera del rect y ese píxel del borde; en las esquinas redondeadas sigue la misma superelipse,
+  así que el clic pasa al escritorio si el puntero está a más de 4 px de la curva. El resto del
+  contenido no tiene zona de resize: la página conserva su scrollbar y sus clics.
+- **La esquina diagonal abarca 30 px de borde por lado** cuando el radio es menor de 30; con radio 30
+  o más el tramo diagonal es todo el borde curvo y el cursor sigue la normal (axial cerca de los
+  extremos, diagonal en el centro), así que una cápsula no pierde el resize de un solo eje.
+- **El cursor se muestra en todo el halo.** El primer píxel hacia adentro lo atiende la ventana
+  (`WM_SETCURSOR`); los 4 px de afuera los cubre una superficie propia, invisible y del tamaño justo
+  del halo, encima de la ventana y debajo de lo que la tape: el cursor de resize se ve en toda la
+  banda y el escritorio no lo pisa.
+- El halo no toca las físicas: las colisiones, el empuje entre ventanas y el buscador de hueco para
+  duplicar siguen midiendo el rectángulo de la ventana, no el halo.
+- La versión sube a **1.1.24**.
+
 ## 1.1.23 - 2026-12-03
 
 - **La ventana se dibuja siempre por composición.** El modo con ventana (el que se usaba cuando no
