@@ -8,7 +8,7 @@ Un navegador de escritorio de **160x90 píxeles**: una ventana sin marco, siempr
 tener un sitio a la vista mientras trabajás en otra cosa. No es un visor de una URL fija — le
 escribís una dirección (o buscás) y navega ahí mismo, con el motor de Edge embebido.
 
-**759.296 bytes.** Un solo `.exe`, sin Python, sin .NET y sin la redistribuible de Visual C++:
+**760.320 bytes.** Un solo `.exe`, sin Python, sin .NET y sin la redistribuible de Visual C++:
 se copia a cualquier PC con Windows y anda.
 
 **[Descargar](https://github.com/AlainRichell/tinybrowser/releases/latest)** ·
