@@ -230,6 +230,12 @@ struct WinComposition {
   wuc::Compositor compositor{nullptr};
   wuc::ContainerVisual root{nullptr};
   wuc::ContainerVisual webView{nullptr};
+  // The block a window paints from its first frame, before the engine has a document to draw in.
+  // It covers the window until the page's own skeleton is up, so a window being born never opens
+  // as a hole on the desktop.
+  wuc::ContainerVisual skeleton{nullptr};
+  wuc::SpriteVisual skeletonBase{nullptr};
+  wuc::SpriteVisual skeletonCard{nullptr};
   wuc::CompositionGeometricClip clip{nullptr};
   wuc::CompositionPathGeometry pathGeometry{nullptr};
   winrt::com_ptr<ID2D1Factory> d2dFactory;
@@ -244,6 +250,11 @@ bool g_engineBoundsValid = false;
 HCURSOR g_pageCursor = nullptr;  // what the page wants under the pointer (links, text fields)
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
+// The script that draws the first document's skeleton, and its id: the host removes it right
+// after that first NavigationCompleted, so only a window being born shows one.
+std::wstring g_skeletonScriptId;
+bool g_skeletonActive = false;         // a skeleton is covering the first document
+bool g_skeletonRemovePending = false;  // the page landed before the script id came back
 // One browser process serves both engines: the window's and the strip's. The environment is kept
 // from the first creation and reused, instead of starting a second one on the same profile.
 ComPtr<ICoreWebView2Environment> g_environment;
@@ -653,6 +664,90 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
   document.addEventListener("DOMContentLoaded", cornerBackdrop);
 })();)JS";
 
+// The first document of a window that is born with an address gets a skeleton instead of a white
+// hole: one dark card with the window's margin, covering everything. The host removes this script
+// after that first NavigationCompleted; a later navigation in the same window is a normal page
+// change, not a window being born.
+void HideStartSkeleton();  // the host's own block, defined with the compositor tree
+
+constexpr wchar_t kSkeletonScript[] = LR"JS((function () {
+  if (window.top !== window) { return; }  // un iframe no es la ventana
+  var id = "tiny-skeleton";
+  function place() {
+    if (document.getElementById(id)) { return; }
+    var root = document.documentElement;
+    if (!root) { setTimeout(place, 16); return; }
+    var style = document.createElement("style");
+    style.id = id + "-style";
+    style.textContent =
+      "#tiny-skeleton{position:fixed;inset:0;z-index:2147483647;background:#0f141b;" +
+      "pointer-events:none;overflow:hidden;transition:opacity .12s linear}" +
+      "#tiny-skeleton .ts-card{position:absolute;inset:8px;border-radius:6px;" +
+      "background:linear-gradient(100deg,#131c26 20%,#1d2b3a 40%,#131c26 60%);" +
+      "background-size:200% 100%;animation:ts 1.1s linear infinite}" +
+      "@keyframes ts{from{background-position:200% 0}to{background-position:-200% 0}}" +
+      "@media (prefers-reduced-motion:reduce){#tiny-skeleton .ts-card{animation:none}}";
+    (document.head || root).appendChild(style);
+    var box = document.createElement("div");
+    box.id = id;
+    box.innerHTML = '<div class="ts-card"></div>';
+    root.appendChild(box);
+    // The host painted a block of its own before this document existed: it can step aside now.
+    try { window.chrome.webview.postMessage("skeleton:up"); } catch (e) {}
+  }
+  if (document.documentElement) { place(); } else { document.addEventListener("DOMContentLoaded", place); }
+  window.__tinybrowserSkeleton = function (on) {
+    var box = document.getElementById(id);
+    if (!box || on) { return; }
+    box.style.opacity = "0";
+    setTimeout(function () { if (box.parentNode) { box.parentNode.removeChild(box); } }, 130);
+  };
+})();)JS";
+
+// The page's own skeleton, for the document the window is about to ask for: registered before the
+// navigation and removed when a page (or the bar) says it finished.
+void ArmPageSkeleton() {
+  if (!g_webview || g_skeletonActive) {
+    return;
+  }
+  g_skeletonActive = true;
+  g_webview->AddScriptToExecuteOnDocumentCreated(
+      kSkeletonScript,
+      Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+          [](HRESULT result, LPCWSTR id) -> HRESULT {
+            if (SUCCEEDED(result) && id) {
+              g_skeletonScriptId = id;
+            }
+            if (g_skeletonRemovePending && !g_skeletonScriptId.empty() && g_webview) {
+              g_webview->RemoveScriptToExecuteOnDocumentCreated(g_skeletonScriptId.c_str());
+              g_skeletonScriptId.clear();
+              g_skeletonRemovePending = false;
+            }
+            return S_OK;
+          })
+          .Get());
+}
+
+// A document landed: the first page, or the bar, which is not a page to cover. Both layers go.
+void FinishSkeleton() {
+  HideStartSkeleton();
+  if (!g_skeletonActive) {
+    return;
+  }
+  g_skeletonActive = false;
+  if (!g_webview) {
+    return;
+  }
+  g_webview->ExecuteScript(
+      L"window.__tinybrowserSkeleton&&window.__tinybrowserSkeleton(false)", nullptr);
+  if (!g_skeletonScriptId.empty()) {
+    g_webview->RemoveScriptToExecuteOnDocumentCreated(g_skeletonScriptId.c_str());
+    g_skeletonScriptId.clear();
+  } else {
+    g_skeletonRemovePending = true;
+  }
+}
+
 std::wstring Trim(const std::wstring& text) {
   const size_t first = text.find_first_not_of(L" \t\r\n");
   if (first == std::wstring::npos) {
@@ -801,6 +896,10 @@ void UpdateHaloOverlay();      // the invisible surface that owns the outside ba
 void UpdateWindowClip();       // the compositor's superellipse for the engine's visual
 void ApplyFlip();              // the render mirror on the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
+void ShowStartSkeleton();      // the block painted before the engine has a document
+void HideStartSkeleton();      // ... and its exit, once the page's own skeleton is up
+void ArmPageSkeleton();        // the page's skeleton for the next document
+void FinishSkeleton();         // a page (or the bar) landed: nothing left to cover
 void DestroyStrip();
 
 // Containers: one WebView2 profile per container inside the one data folder. The window's container
@@ -949,6 +1048,7 @@ void ShowBar() {
     ApplyPageCorner();
   }
   SetPageZoomControl(false);
+  FinishSkeleton();  // el bar no es una pagina: no hay esqueleto que esperar
   g_webview->NavigateToString(html.c_str());
 }
 
@@ -1461,6 +1561,9 @@ void HandleHotkey(UINT id, LPARAM data) {
       g_pendingSet = true;
       g_documents = 0;
       TeardownEngine();
+      if (!g_pendingTarget.empty()) {
+        ShowStartSkeleton();  // the page is reloaded in the new profile: cover the wait
+      }
       CreateWebView();
     }
   } else if (id == kHotkeyPick) {
@@ -4957,6 +5060,7 @@ void ApplyState(const TinyState& state) {
   if (!g_window || !g_webview || state.url.empty()) {
     return;
   }
+  ShowStartSkeleton();  // the file opens a page: the window covers itself while it loads
   if (state.radius >= 0) {
     g_cornerRadius = state.radius;  // the shape is part of what the file froze
     ApplyPageCorner();
@@ -4986,8 +5090,10 @@ void ApplyState(const TinyState& state) {
     g_restoreZoom = state.zoom > 0 ? state.zoom / 1000.0 : 1.0;
     g_documents = 0;
     TeardownEngine();
+    ShowStartSkeleton();  // el teardown se llevo el arbol: la ventana se cubre otra vez
     CreateWebView();
   } else {
+    ArmPageSkeleton();
     Navigate(state.url);
     g_stateZoom = state.zoom;  // after Navigate, which clears it: this page keeps the zoom it had
   }
@@ -5556,6 +5662,20 @@ void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, f
   sink->EndFigure(D2D1_FIGURE_END_CLOSED);
 }
 
+// The host's block is one card with the window's margin; it lives inside the window clip, so the
+// corners it shows are the window's shape and not a square painted over them.
+void LayoutStartSkeleton(float width, float height) {
+  if (!g_wincomp.skeleton) {
+    return;
+  }
+  const float margin = 8.0f;
+  g_wincomp.skeleton.Size({width, height});
+  g_wincomp.skeletonBase.Size({width, height});
+  g_wincomp.skeletonCard.Size({(std::max)(0.0f, width - 2.0f * margin),
+                               (std::max)(0.0f, height - 2.0f * margin)});
+  g_wincomp.skeletonCard.Offset({margin, margin, 0.0f});
+}
+
 // The window's superellipse, applied to the container the engine paints into: in DIPs, fixed, and
 // outside the page's zoom. The radius is the visible one, so a fitted page keeps the corner it had.
 void UpdateWindowClip() {
@@ -5570,11 +5690,15 @@ void UpdateWindowClip() {
   const float width = (float)((client.right - client.left) / scale);
   const float height = (float)((client.bottom - client.top) / scale);
   g_wincomp.webView.Size({width, height});
+  LayoutStartSkeleton(width, height);
   const int radiusPx = VisibleCornerRadiusPx();
   if (radiusPx <= 0 || !g_wincomp.d2dFactory) {
     g_wincomp.webView.Clip(nullptr);
     g_wincomp.clip = nullptr;
     g_wincomp.pathGeometry = nullptr;
+    if (g_wincomp.skeleton) {
+      g_wincomp.skeleton.Clip(nullptr);
+    }
     return;
   }
   const float radius = (float)(radiusPx / scale);
@@ -5594,6 +5718,9 @@ void UpdateWindowClip() {
   g_wincomp.pathGeometry = g_wincomp.compositor.CreatePathGeometry(path);
   g_wincomp.clip = g_wincomp.compositor.CreateGeometricClip(g_wincomp.pathGeometry);
   g_wincomp.webView.Clip(g_wincomp.clip);
+  if (g_wincomp.skeleton) {
+    g_wincomp.skeleton.Clip(g_wincomp.clip);  // la misma superelipse que la pagina
+  }
 }
 
 // Mirrors the engine's visual around the window. The clip is the same superellipse on both axes, so
@@ -5624,9 +5751,13 @@ void ApplyFlip() {
   g_flipApplied = g_flipH || g_flipV;
 }
 
-// The modern compositor hosts the engine: a DesktopWindowTarget, a container for the page and one
-// geometric clip. The strip keeps DirectComposition, which is all it needs for a straight rectangle.
-bool StartComposition() {
+// The tree a window paints into. It can exist before the engine: a window born with a page needs a
+// block on screen from its first frame, and the engine's visual hangs from the same tree when the
+// controller arrives.
+bool CreateCompositionTree() {
+  if (g_wincomp.root) {
+    return true;
+  }
   try {
     DispatcherQueueOptions options{sizeof(DispatcherQueueOptions), DQTYPE_THREAD_CURRENT,
                                    DQTAT_COM_STA};
@@ -5669,7 +5800,21 @@ bool StartComposition() {
       ReportFailure(L"D2D1CreateFactory", result);
       return false;
     }
-    result = g_composition->put_RootVisualTarget(
+    return true;
+  } catch (const winrt::hresult_error& error) {
+    ReportFailure(L"Windows.UI.Composition", error.code());
+    return false;
+  }
+}
+
+// The modern compositor hosts the engine: a DesktopWindowTarget, a container for the page and one
+// geometric clip. The strip keeps DirectComposition, which is all it needs for a straight rectangle.
+bool StartComposition() {
+  if (!CreateCompositionTree()) {
+    return false;
+  }
+  try {
+    HRESULT result = g_composition->put_RootVisualTarget(
         reinterpret_cast<IUnknown*>(winrt::get_abi(g_wincomp.webView)));
     if (FAILED(result)) {
       ReportFailure(L"put_RootVisualTarget", result);
@@ -5681,6 +5826,52 @@ bool StartComposition() {
   } catch (const winrt::hresult_error& error) {
     ReportFailure(L"Windows.UI.Composition", error.code());
     return false;
+  }
+}
+
+// Painted from the first frame, before the engine has a document: one dark card with the window's
+// margin. It stays until the page's own skeleton is up (the page posts "skeleton:up") or until the
+// page finishes, so a window being born never opens as a hole on the desktop.
+void ShowStartSkeleton() {
+  if (!g_window || !CreateCompositionTree()) {
+    return;
+  }
+  try {
+    if (!g_wincomp.skeleton) {
+      g_wincomp.skeleton = g_wincomp.compositor.CreateContainerVisual();
+      g_wincomp.skeletonBase = g_wincomp.compositor.CreateSpriteVisual();
+      g_wincomp.skeletonCard = g_wincomp.compositor.CreateSpriteVisual();
+      const auto base = winrt::Windows::UI::ColorHelper::FromArgb(255, 15, 20, 27);
+      const auto card = winrt::Windows::UI::ColorHelper::FromArgb(255, 19, 28, 38);
+      g_wincomp.skeletonBase.Brush(g_wincomp.compositor.CreateColorBrush(base));
+      g_wincomp.skeletonCard.Brush(g_wincomp.compositor.CreateColorBrush(card));
+      // El bloque respira mientras el motor arranca; el brillo de la pagina llega con su documento.
+      wuc::ScalarKeyFrameAnimation pulse =
+          g_wincomp.compositor.CreateScalarKeyFrameAnimation();
+      pulse.InsertKeyFrame(0.0f, 0.72f);
+      pulse.InsertKeyFrame(0.5f, 1.0f);
+      pulse.InsertKeyFrame(1.0f, 0.72f);
+      pulse.Duration(std::chrono::milliseconds(1200));
+      pulse.IterationBehavior(wuc::AnimationIterationBehavior::Forever);
+      g_wincomp.skeletonCard.StartAnimation(L"Opacity", pulse);
+      g_wincomp.skeleton.Children().InsertAtTop(g_wincomp.skeletonBase);
+      g_wincomp.skeleton.Children().InsertAtTop(g_wincomp.skeletonCard);
+      g_wincomp.root.Children().InsertAtTop(g_wincomp.skeleton);
+    }
+    g_wincomp.skeleton.Opacity(1.0f);
+    UpdateWindowClip();  // tamano y la misma superelipse que la pagina
+  } catch (const winrt::hresult_error& error) {
+    ReportFailure(L"Windows.UI.Composition", error.code());
+  }
+}
+
+void HideStartSkeleton() {
+  if (!g_wincomp.skeleton) {
+    return;
+  }
+  try {
+    g_wincomp.skeleton.Opacity(0.0f);  // se queda en el arbol: apagado no pinta ni recibe nada
+  } catch (const winrt::hresult_error&) {
   }
 }
 
@@ -5734,7 +5925,9 @@ void AttachWebView() {
           [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
             LPWSTR raw = nullptr;
             if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
-              if (lstrcmpW(raw, L"peek:close") == 0) {
+              if (lstrcmpW(raw, L"skeleton:up") == 0) {
+                HideStartSkeleton();  // the page draws its own block now
+              } else if (lstrcmpW(raw, L"peek:close") == 0) {
                 if (g_peek) {
                   BeginClose();
                 }
@@ -5783,13 +5976,30 @@ void AttachWebView() {
   EventRegistrationToken navigatedToken = {};
   g_webview->add_NavigationCompleted(
       Callback<ICoreWebView2NavigationCompletedEventHandler>(
-          [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
-            if (!g_showingBar && sender) {
+          [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+            std::wstring landed;
+            if (sender) {
               LPWSTR source = nullptr;
               if (SUCCEEDED(sender->get_Source(&source)) && source) {
-                g_url = source;
+                landed = source;
                 CoTaskMemFree(source);
               }
+            }
+            // El documento vacio con el que nace el motor tambien "completa" y no es la pagina
+            // que el esqueleto tapa: si se toma por ella, el esqueleto se retira antes de que la
+            // pagina llegue.
+            const bool blank = landed.empty() || landed == L"about:blank";
+            // Una navegacion cancelada no es la pagina: la que sigue sigue tapada por el esqueleto.
+            COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+            const bool cancelled =
+                args && SUCCEEDED(args->get_WebErrorStatus(&status)) &&
+                status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+            if (!cancelled && (g_showingBar || !blank)) {
+              // La pagina (o el bar, que no es una pagina) ya esta: los dos esqueletos se van.
+              FinishSkeleton();
+            }
+            if (!g_showingBar && !landed.empty()) {
+              g_url = landed;
               ++g_documents;  // a page really landed: from here on, back means somewhere real
               // The strip may be sitting over this page: its field says where the page went.
               RefreshStripAddress();
@@ -5813,25 +6023,35 @@ void AttachWebView() {
           .Get(),
       &navigatedToken);
 
-  g_webview->AddScriptToExecuteOnDocumentCreated(kPageScript, nullptr);
-  if (g_pendingSet) {
-    g_pendingSet = false;
-    const std::wstring target = g_pendingTarget;
-    g_pendingTarget.clear();
-    if (target.empty()) {
+  const bool startsOnPage = g_pendingSet ? !g_pendingTarget.empty() : !g_startTarget.empty();
+  auto startFirstNavigation = []() {
+    if (g_pendingSet) {
+      g_pendingSet = false;
+      const std::wstring target = g_pendingTarget;
+      g_pendingTarget.clear();
+      if (target.empty()) {
+        ShowBar();
+      } else {
+        Navigate(target);
+      }
+      return;
+    }
+    if (g_startTarget.empty()) {
       ShowBar();
     } else {
-      Navigate(target);
+      const int stateZoom = g_stateZoom;  // Navigate lo pierde
+      Navigate(g_startTarget);
+      g_stateZoom = stateZoom;  // ... y un .to conserva el suyo
     }
-    return;
+  };
+  g_webview->AddScriptToExecuteOnDocumentCreated(kPageScript, nullptr);
+  // A window that is born with an address shows the skeleton in its first document; the bar has
+  // its own UI and needs none. The host's block is what covers the frames before that document
+  // exists; it is already up when the window was created with a page.
+  if (startsOnPage) {
+    ArmPageSkeleton();
   }
-  if (g_startTarget.empty()) {
-    ShowBar();
-  } else {
-    const int stateZoom = g_stateZoom;  // Navigate lo pierde
-    Navigate(g_startTarget);
-    g_stateZoom = stateZoom;  // ... y un .to conserva el suyo
-  }
+  startFirstNavigation();
 }
 
 void CreateWebView() {
@@ -5938,6 +6158,9 @@ void TeardownEngine() {
     g_dropTarget->SetController(nullptr);  // the controller dies with the engine
   }
   g_webview.Reset();
+  g_skeletonScriptId.clear();
+  g_skeletonActive = false;
+  g_skeletonRemovePending = false;
   if (g_controller) {
     g_controller->Close();
     g_controller.Reset();
@@ -7321,6 +7544,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
                                    nullptr, OnMinimizeStart, 0, 0,
                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
+  // A window that opens with a page paints its block from the first frame, before WebView2 exists.
+  if (startsOnPage) {
+    ShowStartSkeleton();
+  }
   ShowWindow(g_window, showCommand);
   FitAndPlace();
   UpdateHaloOverlay();

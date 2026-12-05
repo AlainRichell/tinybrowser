@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.1.29 - 2026-12-05
+
+- **Skeleton al nacer una ventana con página.** Las ventanas que abren una dirección (duplicado,
+  Ctrl+Shift+click, `.to` por doble clic o desde el bar, peek/link) muestran desde el primer frame un
+  único bloque oscuro con el margen de la ventana, mientras WebView2 arranca y la página carga;
+  desaparece cuando la página avisa que terminó (`NavigationCompleted`). El bloque lo pinta el host
+  antes de que exista el motor y la página toma el relevo con el mismo dibujo.
+  La barra de inicio no lo usa: ya tiene su propia interfaz.
+- La versión sube a **1.1.29**.
+
 ## 1.1.28 - 2026-12-04
 
 - **Ctrl+click abre el peek y Ctrl+Shift+click la tiny normal.** Se intercambiaron: el gesto corto
