@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.1.30 - 2026-12-05
+
+- **El skeleton redondea sus bordes y abre una dona en el centro.** El bloque de carga ahora tiene
+  las esquinas redondeadas y un calado real en forma de dona (un hueco, no una forma pintada): el
+  diámetro exterior es dos tercios del lado corto del bloque, con un tope de 72 px, y el radio del
+  hueco es un tercio del exterior, o sea la mitad del grosor del anillo. El calado se abre en la
+  tarjeta y deja ver el azul oscuro del margen del propio bloque (no el escritorio), y se mantiene
+  hasta que la página avisa que terminó.
+- La versión sube a **1.1.30**.
+
 ## 1.1.29 - 2026-12-05
 
 - **Skeleton al nacer una ventana con página.** Las ventanas que abren una dirección (duplicado,
