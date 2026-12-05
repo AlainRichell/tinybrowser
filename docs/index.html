@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tinybrowser — a 160×90 always-on-top browser for Windows</title>
-<meta name="description" content="A 160×90 always-on-top browser for Windows in one 753 KB .exe. No installer, no Electron. Per-window containers, .to snapshots, colour transparency and Ctrl+click windows.">
+<meta name="description" content="A 160×90 always-on-top browser for Windows in one 753 KB .exe. No installer, no Electron. Per-window containers, .to snapshots, colour transparency and Ctrl+click peeks.">
 <link rel="canonical" href="https://alainrichell.github.io/tinybrowser/">
 <link rel="icon" href="icon.png?v=2">
 <meta property="og:type" content="website">
@@ -355,8 +355,9 @@ footer .fl{display:flex;gap:16px;flex-wrap:wrap}
       </div>
       <div class="card">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h10v14H4z"/><path d="M14 9h6v10h-6"/><path d="M7 9h4M7 13h4"/></svg>
-        <h3>Ctrl+click a link</h3>
-        <p>Opens it in another tiny window at the same size, in the next free spot, same container
+        <h3>Ctrl+click peeks, Ctrl+Shift+click keeps</h3>
+        <p>Ctrl+click opens a link in a temporary window that closes when it loses focus, or on Esc.
+          Ctrl+Shift+click opens another tiny at the same size, in the next free spot, same container
           and corners. Plain clicks and target=_blank stay in the current window.</p>
       </div>
       <div class="card">
@@ -454,7 +455,8 @@ footer .fl{display:flex;gap:16px;flex-wrap:wrap}
       <div><kbd>Ctrl+Alt+T</kbd><span>A new window, even with tiny closed</span></div>
       <div><kbd>Ctrl+Alt+X</kbd><span>Close</span></div>
       <div><kbd>Alt + drag</kbd><span>Move the window from anywhere, page included</span></div>
-      <div><kbd>Ctrl+click</kbd><span>Open a link in another tiny window</span></div>
+      <div><kbd>Ctrl+click</kbd><span>Peek at a link; it closes when it loses focus</span></div>
+      <div><kbd>Ctrl+Shift+click</kbd><span>Open a link in another tiny window</span></div>
       <div><kbd>Ctrl + wheel</kbd><span>Zoom the page by hand</span></div>
     </div>
   </div>

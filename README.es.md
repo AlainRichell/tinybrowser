@@ -68,10 +68,12 @@ se copia a cualquier PC con Windows y anda.
   apagados: no hay nada sobre qué actuar. El botón de recargar pasó a ser el de **instalación** (ver
   más abajo); para volver a cargar la página, escribí la dirección otra vez y Enter.
 - Los enlaces que abren pestaña nueva se cargan en la misma ventana. Con **Ctrl+clic** en un enlace
-  se abre otra ventana de tiny con ese enlace: mismo tamaño y 4 px de aire, en el primer hueco libre
-  al lado (el mismo reparto que `Ctrl+Alt+D`), en el mismo contenedor y con las mismas esquinas. La
-  ventana nueva arranca limpia, sin los colores transparentados de la original. Si no hay hueco libre
-  no se abre nada; los enlaces que no son `http`/`https` tampoco.
+  se abre un **peek**: una tiny de verdad, mismo tamaño y contenedor, que se cierra 150 ms después de
+  perder el foco o con `Esc`, y nace sin botón en la barra de tareas. Con **Ctrl+Mayús+clic** la
+  ventana se queda: se abre otra tiny al lado, mismo tamaño y 4 px de aire, en el primer hueco libre
+  (el mismo reparto que `Ctrl+Alt+D`), mismo contenedor y esquinas, y arranca limpia, sin los colores
+  transparentados de la original. Si no hay hueco libre no se abre nada; los enlaces que no son
+  `http`/`https` tampoco.
 - **Se pueden abrir varias ventanas a la vez**, cada una independiente, para repartirlas por la
   pantalla. Comparten el perfil, así que los logins y las cookies valen para todas.
 - El botón de las tres líneas con perillas de la barra abre las **opciones** (ver más abajo); el

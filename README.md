@@ -69,8 +69,10 @@ the full table; the short version is size, install and per-window identity.
 **The two side buttons of a mouse** go back and forward, with the pointer anywhere over the window or
 over the strip. Nothing to go back to means nothing happens.
 
-**Ctrl+click a link** opens it in another tiny window beside this one: same size, 4 px of air, same
-container and corners, and no colours keyed — a clean page. If the desktop has no free spot, nothing
+**Ctrl+click a link** opens it in a temporary peek: a real tiny window, same size and container, that
+closes 150 ms after it loses the focus, or on `Esc`; it is born without a taskbar entry. Hold
+**Shift** as well to keep it: `Ctrl+Shift+click` opens another tiny window beside this one, at the
+same size, 4 px of air, same corners and no colours keyed. If the desktop has no free spot, nothing
 opens, just like duplicating. Plain clicks, `target="_blank"` included, still change the current
 window.
 
