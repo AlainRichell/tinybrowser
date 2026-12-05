@@ -277,7 +277,7 @@ bool g_dragMoves = false;      // ... and it moves the window instead of resizin
 // gesture into NewWindowRequested; the flag is what tells a link the user asked for from a page
 // calling window.open on its own, and it is spent on the first answer.
 bool g_ctrlClickArmed = false;
-bool g_ctrlClickPeek = false;  // ... and Shift was held: the link opens as a peek, not another window
+bool g_ctrlClickPeek = false;  // Ctrl without Shift: the link opens as a peek, not another window
 ULONGLONG g_ctrlClickTick = 0;
 constexpr ULONGLONG kCtrlClickWindow = 1500;  // milliseconds between the press and its answer
 bool g_showingBar = false;     // the document on screen is our own bar, not a page
@@ -584,9 +584,9 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
   }
   document.addEventListener("click", function (e) {
     var link = e.target && e.target.closest ? e.target.closest("a") : null;
-    // A plain click on target=_blank stays in this window. Ctrl+click is the gesture that becomes
-    // another tiny window, so the host's NewWindowRequested handler has to see it: rewriting the
-    // target here would turn it into an ordinary navigation.
+    // A plain click on target=_blank stays in this window. Ctrl+click is the peek and
+    // Ctrl+Shift+click another tiny window, so the host's NewWindowRequested handler has to see
+    // both: rewriting the target here would turn them into an ordinary navigation.
     if (link && !e.ctrlKey && (link.target || "").toLowerCase() === "_blank") {
       link.target = "_self";
     }
@@ -3310,7 +3310,8 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
             GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0;
         if (ctrlDown) {
           g_ctrlClickArmed = true;
-          g_ctrlClickPeek = GetAsyncKeyState(VK_SHIFT) < 0;
+          // No Shift: the short gesture is the peek; Shift makes the window that stays.
+          g_ctrlClickPeek = GetAsyncKeyState(VK_SHIFT) >= 0;
           g_ctrlClickTick = GetTickCount64();
         } else {
           g_ctrlClickArmed = false;
@@ -5752,8 +5753,9 @@ void AttachWebView() {
       Callback<ICoreWebView2NewWindowRequestedEventHandler>(
           [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
             LPWSTR uri = nullptr;
-            // Ctrl+click is the one that becomes another window. A page that calls window.open on
-            // its own finds the flag empty, so it keeps today's behaviour: the page changes in place.
+            // Ctrl+click is the peek; Ctrl+Shift+click is the one that becomes another window. A
+            // page that calls window.open on its own finds the flag empty, so it keeps today's
+            // behaviour: the page changes in place.
             const bool ctrlClick =
                 g_ctrlClickArmed && GetTickCount64() - g_ctrlClickTick <= kCtrlClickWindow;
             const bool peek = ctrlClick && g_ctrlClickPeek;

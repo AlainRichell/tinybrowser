@@ -1,5 +1,11 @@
 # Novedades
 
+## 1.1.28 - 2026-12-04
+
+- **Ctrl+click abre el peek y Ctrl+Shift+click la tiny normal.** Se intercambiaron: el gesto corto
+  para leer y cerrar, el gesto con Shift para quedarse con la página.
+- La versión sube a **1.1.28**.
+
 ## 1.1.27 - 2026-12-04
 
 - **Peek: una ventana para leer y cerrar.** `Ctrl+Alt+P` abre en una ventana temporal el link que
