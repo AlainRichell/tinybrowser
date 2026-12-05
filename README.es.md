@@ -119,7 +119,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.30, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.31, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -180,7 +180,7 @@ El botón de las tres líneas con perillas, en la barra, abre el panel de opcion
 clic fuera de los controles o con `Escape`). Son tres interruptores y se guardan en `tinybrowser.ini`,
 al lado del exe, así que valen para todas las ventanas y siguen ahí la próxima vez:
 
-- **No solapar ventanas** (activado de fábrica): ninguna ventana puede quedar encima de otra. Al
+- **No solapar ventanas** (desactivado de fábrica): ninguna ventana puede quedar encima de otra. Al
   arrastrarla contra una vecina se detiene a 4 px —cada ventana reserva 2 px de su lado— y en
   diagonal se desliza por el costado en vez de trabarse. Al agrandarla con un borde pasa lo mismo:
   el borde se detiene. Las ventanas que ya estaban superpuestas antes de activar la opción se quedan

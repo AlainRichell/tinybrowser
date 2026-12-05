@@ -1,5 +1,12 @@
 # Novedades
 
+## 1.1.31 - 2026-12-05
+
+- **"No solapar ventanas" queda apagado de fábrica.** La opción sigue en el panel y se puede activar;
+  solo cambia el valor con el que arranca una instalación nueva o una que no tenga la clave en
+  `tinybrowser.ini`. "Al arrastrar, empujar otras" queda deshabilitada en su lugar, como antes.
+- La versión sube a **1.1.31**.
+
 ## 1.1.30 - 2026-12-05
 
 - **El skeleton redondea sus bordes y abre una dona en el centro.** El bloque de carga ahora tiene

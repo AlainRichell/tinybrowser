@@ -172,7 +172,7 @@ constexpr size_t kKeyColourMax = 12;
 HCURSOR g_pickCursor = nullptr;
 COLORREF g_pickPreview = CLR_INVALID;  // colour shown in the pipette's bulb
 POINT g_pickAt = {};          // where the eyedropper was clicked
-bool g_blockOverlap = true;   // option: a window never ends up on top of another one
+bool g_blockOverlap = false;  // option: a window never ends up on top of another one
 bool g_pushOthers = false;    // option: the window being dragged moves its neighbours aside
 // Option: the window lives in the notification area instead of the taskbar. One icon answers for the
 // whole app -- the copy that owns Ctrl+Alt+C holds it -- because the taskbar grouped the copies into
@@ -1701,7 +1701,7 @@ void LoadSettings() {
   if (!path[0]) {
     return;
   }
-  g_blockOverlap = GetPrivateProfileIntW(kSettingsSection, L"NoOverlap", 1, path) != 0;
+  g_blockOverlap = GetPrivateProfileIntW(kSettingsSection, L"NoOverlap", 0, path) != 0;
   g_pushOthers = GetPrivateProfileIntW(kSettingsSection, L"PushOthers", 0, path) != 0;
   g_trayOnly = GetPrivateProfileIntW(kSettingsSection, L"TrayOnly", 1, path) != 0;
   g_stripStays = GetPrivateProfileIntW(kSettingsSection, L"StripStays", 1, path) != 0;

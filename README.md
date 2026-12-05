@@ -134,7 +134,7 @@ value), so you can edit the address with Notepad.
 The button with three lines and knobs opens the panel (click outside it or `Escape` closes it). The
 switches are app-wide and live in `tinybrowser.ini`, next to the exe:
 
-- **No solapar ventanas**: a window never ends up on top of another; dragging into a neighbour stops
+- **No solapar ventanas** (off by default): a window never ends up on top of another; dragging into a neighbour stops
   4 px short, diagonally it slides past.
 - **Al tirar, empujar otras**: instead of stopping, the window being dragged pushes its neighbours
   aside, in right angles, by the side each one has room on. Needs the switch above, so it stays
