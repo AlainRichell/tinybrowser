@@ -121,7 +121,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.31, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.32, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -201,6 +201,9 @@ al lado del exe, así que valen para todas las ventanas y siguen ahí la próxim
   del desplegable `^` del área de notificaciones — hay que arrastrarlo una vez a la vista (o activarlo
   en Configuración → Personalización → Barra de tareas → Iconos de la bandeja del sistema). Apagado el
   interruptor, el botón vuelve sin reiniciar.
+- **La X de la tira cierra la ventana** (apagado de fábrica): la X de la barra flotante que abre
+  `Ctrl+Alt+S` cierra la ventana entera; apagada, cierra solo la tira, como el propio atajo. La X de
+  la ventana inicial siempre cierra esa ventana: es la barra y no tiene una página detrás.
 - Cookies y sesiones viven en `%LOCALAPPDATA%\tinybrowser`, así que los logins persisten.
 
 ### Contenedor de la ventana

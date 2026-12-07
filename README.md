@@ -144,6 +144,9 @@ switches are app-wide and live in `tinybrowser.ini`, next to the exe:
 - **Solo en notificaciones**: no taskbar button; one tray icon for the whole app (left click shows or
   hides every window, right click has new window and exit).
 - **La tira queda abierta**: the strip stays after using one of its buttons.
+- **La X de la tira cierra la ventana** (off by default): the X on the floating strip closes the
+  whole window; off, it closes only the strip, like the chord itself. The start window's X always
+  closes that window: it is the bar, with no page behind it.
 - **Rango del color**: the tolerance of the transparency, 0–40.
 
 ## Install it

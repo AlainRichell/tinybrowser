@@ -198,6 +198,9 @@ bool g_peekWasActive = false;
 // Option: the floating strip stays where it is after one of its buttons is pressed. On by default;
 // with it off the strip goes away on every press, as it did first.
 bool g_stripStays = true;
+// Option: the strip's X closes the window instead of only the strip. The start window's X always
+// closes that window: it has no page underneath and is the bar itself.
+bool g_stripCloseWindow = false;
 bool g_trayIconAdded = false;  // this copy is the one holding the icon
 HICON g_trayIcon = nullptr;    // the small icon the notification area shows
 UINT g_taskbarCreated = 0;     // "TaskbarCreated": explorer restarted and wants the icon back
@@ -423,6 +426,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <label><input type="checkbox" id="push"%CHECKED_PUSH%%PUSH_DISABLED%><span>Al arrastrar, empujar otras</span></label>
 <label><input type="checkbox" id="trayonly"%CHECKED_TRAY%><span>Solo en notificaciones</span></label>
 <label><input type="checkbox" id="stripstays"%CHECKED_STAYS%><span>La tira queda abierta</span></label>
+<label><input type="checkbox" id="stripclose"%CHECKED_STRIPCLOSE%><span>La X de la tira cierra la ventana</span></label>
 <label class="range"><span>Rango del color</span><span class="value" id="keyrangevalue">%KEY_RANGE%</span></label>
 <input type="range" id="keyrange" min="0" max="40" step="1" value="%KEY_RANGE%">
 </div>
@@ -487,6 +491,8 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
   trayOnly.onchange = function () { send("Y" + (trayOnly.checked ? "1" : "0")); };
   var stripStays = document.getElementById("stripstays");
   stripStays.onchange = function () { send("Q" + (stripStays.checked ? "1" : "0")); };
+  var stripClose = document.getElementById("stripclose");
+  stripClose.onchange = function () { send("W" + (stripClose.checked ? "1" : "0")); };
   // The range only travels on release: dragging would otherwise rewrite the settings file and
   // re-filter every window on each pixel of the slider.
   var keyRange = document.getElementById("keyrange");
@@ -927,6 +933,7 @@ void ShowBar() {
   ReplaceToken(&html, L"%CHECKED_PUSH%", g_pushOthers ? L" checked" : L"");
   ReplaceToken(&html, L"%CHECKED_TRAY%", g_trayOnly ? L" checked" : L"");
   ReplaceToken(&html, L"%CHECKED_STAYS%", g_stripStays ? L" checked" : L"");
+  ReplaceToken(&html, L"%CHECKED_STRIPCLOSE%", g_stripCloseWindow ? L" checked" : L"");
   wchar_t rangeValue[8] = {};
   wsprintfW(rangeValue, L"%d", g_keyRange);
   ReplaceToken(&html, L"%KEY_RANGE%", rangeValue);
@@ -1705,6 +1712,7 @@ void LoadSettings() {
   g_pushOthers = GetPrivateProfileIntW(kSettingsSection, L"PushOthers", 0, path) != 0;
   g_trayOnly = GetPrivateProfileIntW(kSettingsSection, L"TrayOnly", 1, path) != 0;
   g_stripStays = GetPrivateProfileIntW(kSettingsSection, L"StripStays", 1, path) != 0;
+  g_stripCloseWindow = GetPrivateProfileIntW(kSettingsSection, L"StripCloseWindow", 0, path) != 0;
   // A window that opened a snapshot keeps the margin that .to brought: the file answers for the
   // app, and this window already has its own answer.
   if (!g_keyRangeLocal) {
@@ -1728,6 +1736,8 @@ void SaveSettings() {
   WritePrivateProfileStringW(kSettingsSection, L"TrayOnly", value, path);
   wsprintfW(value, L"%d", g_stripStays ? 1 : 0);
   WritePrivateProfileStringW(kSettingsSection, L"StripStays", value, path);
+  wsprintfW(value, L"%d", g_stripCloseWindow ? 1 : 0);
+  WritePrivateProfileStringW(kSettingsSection, L"StripCloseWindow", value, path);
   wsprintfW(value, L"%d", g_keyRange);
   WritePrivateProfileStringW(kSettingsSection, L"KeyRange", value, path);
 }
@@ -2026,6 +2036,15 @@ void SetStripStays(bool on) {
     return;
   }
   g_stripStays = on;
+  SaveSettings();
+  ShareSettings();
+}
+
+void SetStripCloseWindow(bool on) {
+  if (g_stripCloseWindow == on) {
+    return;
+  }
+  g_stripCloseWindow = on;
   SaveSettings();
   ShareSettings();
 }
@@ -3436,6 +3455,7 @@ void OnBarCommand(const std::wstring& message) {
       break;
     }
     case L'Q': SetStripStays(message.size() > 1 && message[1] == L'1'); break;
+    case L'W': SetStripCloseWindow(message.size() > 1 && message[1] == L'1'); break;
     // The container menu. A page can post here too (nothing checks the sender, as with X and M), and
     // moving a page into another identity is the one thing a page must not be able to ask for on its
     // own: a bar, or a panel the host opened, is the only place this is accepted from.
@@ -6783,6 +6803,9 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
             (g_trayOnly ? L" checked" : L"") + L"><span>Solo en notificaciones</span></label>";
     html += std::wstring(L"<label><input type='checkbox' data-on='Q1' data-off='Q0'") +
             (g_stripStays ? L" checked" : L"") + L"><span>La tira queda abierta</span></label>";
+    html += std::wstring(L"<label><input type='checkbox' data-on='W1' data-off='W0'") +
+            (g_stripCloseWindow ? L" checked" : L"") +
+            L"><span>La X de la tira cierra la ventana</span></label>";
     html +=
         std::wstring(
             L"<label class='range'><span>Rango del color</span><span class='value' id='tp-rangeval'>") +
@@ -6919,7 +6942,10 @@ void OnStripCommand(const std::wstring& message) {
       break;
     case L'X':
       HideStrip();
-      PostMessageW(g_window, WM_CLOSE, 0, 0);
+      // Option: the X closes the strip alone (the default) or the whole window.
+      if (g_stripCloseWindow) {
+        PostMessageW(g_window, WM_CLOSE, 0, 0);
+      }
       break;
     // The pin: this window stops being always-on-top, or becomes it again.
     case L'J':

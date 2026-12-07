@@ -1,5 +1,13 @@
 # Novedades
 
+## 1.1.32 - 2026-12-05
+
+- **La X de la tira cierra solo la tira por defecto.** La barra flotante que abre `Ctrl+Alt+S` ya no
+  cierra la ventana al pulsar su X: la esconde, igual que el propio atajo. Una opción global nueva en
+  el panel ("La X de la tira cierra la ventana") devuelve el comportamiento anterior y no viaja en los
+  `.to`. La X de la ventana inicial sigue cerrando esa ventana, porque es la barra y no tiene página.
+- La versión sube a **1.1.32**.
+
 ## 1.1.31 - 2026-12-05
 
 - **"No solapar ventanas" queda apagado de fábrica.** La opción sigue en el panel y se puede activar;
