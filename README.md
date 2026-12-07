@@ -63,6 +63,8 @@ the full table; the short version is size, install and per-window identity.
 | `Ctrl+Alt+C` | Hide every window, or bring them all back |
 | `Ctrl+Alt+W` | Hide this one window; the next press brings that same one back |
 | `Ctrl+Alt+G` | Save this window to a `.to` file, or load one |
+| `Ctrl+Alt+0…9` | Open the snapshot that number kept, from any program; never saved means nothing |
+| `Ctrl+Alt+Shift+0…9` | Keep this window as that number's snapshot, silently |
 | `Ctrl+Alt+T` | A window ready to type, even with tiny closed: an unused one comes forward instead of a second |
 | `Ctrl+Alt+X` | Close |
 
@@ -130,6 +132,10 @@ its own radius at 10 px so its address field and buttons stay inside the shape.
 position and size, the zoom, and the colours that were made transparent. Double-clicking it in
 Explorer opens tiny with that window exactly as it was. It is a text file (`[tiny]` and one line per
 value), so you can edit the address with Notepad.
+
+`Ctrl+Alt+Shift+0…9` keeps a window in `%LOCALAPPDATA%\tinybrowser\shortcuts\` as `0.to` … `9.to`
+without a dialog, and `Ctrl+Alt+0…9` opens it again from any program; a number that was never saved
+does nothing. The files are ordinary snapshots, so they can also be opened from Explorer.
 
 ## Options
 

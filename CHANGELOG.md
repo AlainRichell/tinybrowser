@@ -1,5 +1,13 @@
 # Novedades
 
+## 1.1.33 - 2026-12-05
+
+- **Atajos numéricos.** `Ctrl+Alt+Mayús+0…9` guarda la ventana actual como `0.to` … `9.to` en
+  `%LOCALAPPDATA%\tinybrowser\shortcuts\`, sin diálogo; `Ctrl+Alt+0…9` abre ese atajo desde cualquier
+  programa, incluso con tiny cerrado (lo atiende el listener), y si el número nunca se guardó no hace
+  nada. Son `.to` normales: vuelven con la dirección, el tamaño, el zoom y los colores.
+- La versión sube a **1.1.33**.
+
 ## 1.1.32 - 2026-12-05
 
 - **La X de la tira cierra solo la tira por defecto.** La barra flotante que abre `Ctrl+Alt+S` ya no

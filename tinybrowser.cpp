@@ -123,6 +123,9 @@ constexpr UINT kCommandReused = 21;
 // The window hid itself on WM_CLOSE and asks the loop to take the engines down: closing them from
 // inside WM_DESTROY is a synchronous, message-pumping call in a window that no longer exists.
 constexpr UINT kCommandClosed = 22;
+// Ctrl+Alt+Shift+0..9: freeze this window into shortcuts\<digit>.to. One id per digit, so the
+// message loop can tell which one was pressed.
+constexpr UINT kHotkeySaveShortcut = 30;
 // Asked with SendMessage by the copy that owns the chord: the answer is the flag above.
 constexpr UINT kAskHiddenByW = WM_APP + 3;
 // Asked by the listener before Ctrl+Alt+T opens anything: does this window still have nothing but its
@@ -141,6 +144,8 @@ constexpr wchar_t kSettingsFile[] = L"tinybrowser.ini";
 // The containers are the one thing here that is not a switch: the list names data that lives in the
 // user's folder, so it lives there too, beside the profiles it describes.
 constexpr wchar_t kContainersFile[] = L"containers.ini";
+// The ten snapshots the number chords keep, in a folder of their own beside containers.ini.
+constexpr wchar_t kShortcutsFolder[] = L"shortcuts";
 constexpr wchar_t kSettingsSection[] = L"options";
 // The containers the machine has opened, one key each, in the order the menu shows them. The profile
 // itself lives in its folder; this section is only the menu, because WebView2 cannot list profiles.
@@ -1010,6 +1015,7 @@ void StepHistory(bool forward) {
 
 void DuplicateInNewInstance();  // defined with the placement helpers below
 void StateChord();  // Ctrl+Alt+G: freezes a page into a .to file, or brings one back
+void SaveShortcut(int number);  // Ctrl+Alt+Shift+0..9: the same photograph, to shortcuts\<digit>.to
 
 // Windows ships no eyedropper cursor, and a crosshair does not say "pick a colour". The pipette is
 // drawn here: a shaft with a round bulb at the end, black over a white halo so it reads on any
@@ -1448,6 +1454,8 @@ void HandleHotkey(UINT id, LPARAM data) {
   } else if (id == kHotkeyFlipV) {
     g_flipV = !g_flipV;
     ApplyFlip();
+  } else if (id >= kHotkeySaveShortcut && id < kHotkeySaveShortcut + 10) {
+    SaveShortcut((int)(id - kHotkeySaveShortcut));
   } else if (id == kCommandHideAll) {
     HideInstance();
   } else if (id == kCommandShowAll) {
@@ -1808,6 +1816,25 @@ bool SameContainer(const std::wstring& left, const std::wstring& right) {
 std::wstring ContainersPath() {
   const std::wstring folder = UserDataFolder();  // creates the folder if it is not there
   return folder.empty() ? std::wstring() : folder + L"\\" + kContainersFile;
+}
+
+// Ten fixed snapshots, shortcuts\0.to ... shortcuts\9.to, beside containers.ini. Opening a number
+// that was never saved is not an error, it is a no-op.
+std::wstring ShortcutPath(int number, bool createFolder) {
+  if (number < 0 || number > 9) {
+    return std::wstring();
+  }
+  const std::wstring folder = UserDataFolder();
+  if (folder.empty()) {
+    return std::wstring();
+  }
+  const std::wstring shortcuts = folder + L"\\" + kShortcutsFolder;
+  if (createFolder) {
+    CreateDirectoryW(shortcuts.c_str(), nullptr);
+  }
+  wchar_t name[8] = {};
+  wsprintfW(name, L"%d.to", number);
+  return shortcuts + L"\\" + name;
 }
 
 // A name typed into the panel is remembered as typed; the folder is what the engine creates for it,
@@ -2292,9 +2319,13 @@ void SetTrayOnly(bool on) {
 
 bool g_ctrlDown = false;
 bool g_altDown = false;
+bool g_shiftDown = false;
 // Auto-repeat guard per chord. It lives here, not inside the hook, because a window that starts with
 // the keys already held has to be told about them (see SeedHotkeyState).
 bool g_hotkeyDown[kHotkeyCount] = {};
+// The same guard for the ten number chords, which are not in kHotkeys: the listener owns their
+// plain form, so the hook only ever sees them with Shift down.
+bool g_shortcutDown[10] = {};
 
 // A window born while Ctrl+Alt (and maybe the letter) are already held never sees those keydowns:
 // without this, the copy opened by the first Ctrl+Alt+D answers nothing until the user lets go and
@@ -2304,8 +2335,13 @@ void SeedHotkeyState() {
                (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
   g_altDown = (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0 ||
               (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+  g_shiftDown = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 ||
+                (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
   for (int i = 0; i < kHotkeyCount; ++i) {
     g_hotkeyDown[i] = (GetAsyncKeyState((int)kHotkeys[i].key) & 0x8000) != 0;
+  }
+  for (int digit = 0; digit < 10; ++digit) {
+    g_shortcutDown[digit] = (GetAsyncKeyState(L'0' + digit) & 0x8000) != 0;
   }
 }
 
@@ -2437,8 +2473,33 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
       case VK_MENU:
         g_altDown = pressed;
         break;
+      case VK_LSHIFT:
+      case VK_RSHIFT:
+      case VK_SHIFT:
+        g_shiftDown = pressed;
+        break;
       default:
         break;
+    }
+
+    // Ctrl+Alt+Shift+0..9 keeps this window as shortcuts\<digit>.to. Only the copy the chord applies
+    // to swallows the key; the rest let it through, or the copy in front never sees the press. The
+    // digits are not in kHotkeys, so Ctrl+Alt+digit still reaches the listener, which owns it.
+    if (key->vkCode >= L'0' && key->vkCode <= L'9') {
+      const int digit = (int)(key->vkCode - L'0');
+      if (!pressed) {
+        g_shortcutDown[digit] = false;
+      } else if (g_ctrlDown && g_altDown && g_shiftDown) {
+        const bool first = !g_shortcutDown[digit];
+        g_shortcutDown[digit] = true;
+        if (IsWindowVisible(g_window) && HotkeysApplyHere()) {
+          if (first) {
+            PostMessageW(g_window, kHotkeyMessage, kHotkeySaveShortcut + (UINT)digit, 0);
+          }
+          return 1;
+        }
+      }
+      return CallNextHookEx(nullptr, code, wparam, lparam);
     }
 
     for (int i = 0; i < kHotkeyCount; ++i) {
@@ -4286,6 +4347,20 @@ bool FileExists(const std::wstring& path) {
 
 bool IsInstalled() { return FileExists(InstalledExe()); }
 
+// Ctrl+Alt+0..9, from any program: bring back the snapshot that number kept. No file, nothing.
+void OpenShortcut(int number) {
+  const std::wstring path = ShortcutPath(number, false);
+  if (!FileExists(path)) {
+    return;
+  }
+  wchar_t exe[MAX_PATH] = {};
+  if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+    return;
+  }
+  const std::wstring arguments = L"\"" + path + L"\"";
+  ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
 std::wstring AssociationExe() { return IsInstalled() ? InstalledExe() : CurrentExe(); }
 
 // The version a file reports out of its own resource. The installed copy is a different build, so
@@ -4568,6 +4643,9 @@ constexpr UINT kListenerKey = L'T';
 // The peek chord is a bonus: another program may own Ctrl+Alt+P and the listener still answers T.
 constexpr int kListenerPeekHotkey = 2;
 constexpr UINT kListenerPeekKey = L'P';
+// Ctrl+Alt+0..9: the ten saved shortcuts. Bonus chords too: one another program already owns just
+// does not answer, and the listener still owns the rest.
+constexpr int kListenerShortcutHotkey = 3;
 
 // Ctrl+Alt+T is "a window ready to type". When one is already sitting on its empty start page, that
 // window is what the chord brings forward: opening a second window with the same empty page only adds
@@ -4610,6 +4688,11 @@ LRESULT CALLBACK ListenerProc(HWND window, UINT message, WPARAM wparam, LPARAM l
   }
   if (message == WM_HOTKEY && (int)wparam == kListenerPeekHotkey) {
     LaunchPeek(ClipboardText());
+    return 0;
+  }
+  if (message == WM_HOTKEY && (int)wparam >= kListenerShortcutHotkey &&
+      (int)wparam < kListenerShortcutHotkey + 10) {
+    OpenShortcut((int)wparam - kListenerShortcutHotkey);
     return 0;
   }
   // The uninstaller asks for this. Closing the window ends the loop below and the process with it.
@@ -4661,6 +4744,10 @@ int RunListener() {
   // The peek chord is a bonus, not a condition: another app may own Ctrl+Alt+P and the listener
   // still has to answer Ctrl+Alt+T.
   RegisterHotKey(window, kListenerPeekHotkey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, kListenerPeekKey);
+  for (int digit = 0; digit < 10; ++digit) {
+    RegisterHotKey(window, kListenerShortcutHotkey + digit, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                   L'0' + digit);
+  }
   MSG message = {};
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     TranslateMessage(&message);
@@ -5038,30 +5125,39 @@ void ApplyState(const TinyState& state) {
   }
 }
 
-// Ctrl+Alt+G on a page: freeze this window into a file.
-void SaveState() {
+// Everything a .to keeps about this window. The number chords and Ctrl+Alt+G both photograph the
+// same thing; the bar has nothing to photograph, which is why this can say no.
+bool BuildState(TinyState* state) {
   if (!g_window || g_showingBar || g_url.empty()) {
-    return;  // there is no page to photograph
+    return false;  // there is no page to photograph
   }
-  TinyState state;
-  state.url = g_url;
+  state->url = g_url;
   RECT rect = {};
   if (GetWindowRect(g_window, &rect)) {
-    state.rect = rect;
-    state.hasRect = true;
+    state->rect = rect;
+    state->hasRect = true;
   }
-  state.keyColours = g_keyColours;
-  state.keyRange = g_keyRange;
-  state.pinned = g_pinned ? 1 : 0;
-  state.radius = g_cornerRadius;
-  state.noHide = g_noHide ? 1 : 0;
-  state.flip = (g_flipH ? 1 : 0) | (g_flipV ? 2 : 0);
-  state.container = g_container;  // the copy comes back in the jar it was photographed in
+  state->keyColours = g_keyColours;
+  state->keyRange = g_keyRange;
+  state->pinned = g_pinned ? 1 : 0;
+  state->radius = g_cornerRadius;
+  state->noHide = g_noHide ? 1 : 0;
+  state->flip = (g_flipH ? 1 : 0) | (g_flipV ? 2 : 0);
+  state->container = g_container;  // the copy comes back in the jar it was photographed in
   if (g_controller) {
     double zoom = 1.0;
     if (SUCCEEDED(g_controller->get_ZoomFactor(&zoom))) {
-      state.zoom = (int)(zoom * 1000.0 + 0.5);
+      state->zoom = (int)(zoom * 1000.0 + 0.5);
     }
+  }
+  return true;
+}
+
+// Ctrl+Alt+G on a page: freeze this window into a file.
+void SaveState() {
+  TinyState state;
+  if (!BuildState(&state)) {
+    return;
   }
   wchar_t path[MAX_PATH * 2] = {};
   if (!AskStateToSave(path, ARRAYSIZE(path), NameFromUrl(g_url), g_stateFolder)) {
@@ -5073,6 +5169,18 @@ void SaveState() {
   if (WriteState(path, state)) {
     RememberStateFolder(path);
     EnsureAssociation();  // a file nothing can open is half a feature
+  }
+}
+
+// Ctrl+Alt+Shift+0..9: the same photograph, straight into shortcuts\<digit>.to, silently.
+void SaveShortcut(int number) {
+  TinyState state;
+  if (!BuildState(&state)) {
+    return;
+  }
+  const std::wstring path = ShortcutPath(number, true);
+  if (!path.empty()) {
+    WriteState(path, state);
   }
 }
 
@@ -6832,6 +6940,8 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   html += L"<div><span class='k'>Ctrl+Alt+T</span>ventana nueva</div>";
   html += L"<div><span class='k'>Ctrl+Alt+D</span>duplicar</div>";
   html += L"<div><span class='k'>Ctrl+Alt+G</span>guardar / cargar</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+0&hellip;9</span>abrir atajo</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+May&uacute;s+0&hellip;9</span>guardar atajo</div>";
   html += L"<div><span class='k'>Ctrl+Alt+Z</span>atr&aacute;s</div>";
   html += L"<div><span class='k'>Ctrl+Alt+C</span>ocultar</div>";
   html += L"<div><span class='k'>Ctrl+Alt+W</span>ocultar una</div>";

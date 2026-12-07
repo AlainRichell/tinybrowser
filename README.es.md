@@ -34,6 +34,10 @@ se copia a cualquier PC con Windows y anda.
   escalan: sus controles mantienen el mismo tamaño, tenga la ventana el tamaño que tenga.
 - `Ctrl+Alt+S` vuelve a la barra desde cualquier página, `Ctrl+Alt+Z` va atrás, `Ctrl+Alt+D` duplica
   en otra ventana y `Ctrl+Alt+X` cierra.
+- `Ctrl+Alt+Mayús+0…9` guarda la ventana actual como `0.to` … `9.to` en
+  `%LOCALAPPDATA%\tinybrowser\shortcuts\`, sin diálogo; `Ctrl+Alt+0…9` abre ese atajo desde cualquier
+  programa, y si ese número nunca se guardó no hace nada. Son `.to` normales: vuelven con la
+  dirección, el tamaño, el zoom y los colores.
 - `Ctrl+Alt+A` arma el gotero: el puntero se vuelve una pipeta y el clic en cualquier parte de la
   pantalla toma ese color. La punta de la pipeta es exactamente el píxel que se lee, y el bulbo
   muestra en vivo el color que va a desaparecer. El gotero sigue armado después de cada clic, así que
@@ -121,7 +125,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.32, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.33, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
