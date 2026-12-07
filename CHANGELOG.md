@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.1.35 - 2026-12-05
+
+- **Inicio automático de .to.** Todo `.to` que esté en `%LOCALAPPDATA%\tinybrowser\startup\` se abre
+  al iniciar Windows, en orden alfabético, y si es compuesto vuelve el grupo entero. La carpeta es la
+  lista: agregar es guardar ahí, quitar es sacar el archivo. En las opciones, **Guardar al inicio**
+  guarda la ventana actual —o el grupo linkeado— como `startup\<sitio>.to` sin diálogo, y **Abrir
+  carpeta** la muestra en Explorer. Una actualización no reabre los .to: solo el arranque de sesión
+  lleva `--startup`.
+- La versión sube a **1.1.35**.
+
 ## 1.1.34 - 2026-12-05
 
 - **.to por slots y ventanas linkeadas.** El `.to` abre con la cabecera `[tiny]` que identifica el

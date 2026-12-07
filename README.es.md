@@ -128,7 +128,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.34, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.35, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -152,6 +152,10 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
   `Ctrl+Alt+G` sobre una marcada escribe todas las marcadas, en el orden en que se linkearon; al
   abrirlo se abre una ventana por sección. Sin marcar, `Ctrl+Alt+G` guarda solo esa ventana como
   `[slot0]`. Los `.to` viejos, que solo tenían `[tiny]` sin slots, ya no se leen.
+- **Guardar al inicio**, en el panel de opciones, guarda la ventana actual (o el grupo linkeado) como
+  `startup\<sitio>.to`; todo `.to` en `%LOCALAPPDATA%\tinybrowser\startup\` se abre al iniciar
+  Windows. **Abrir carpeta** muestra la lista, y sacar un archivo es quitarlo. Una actualización no
+  los reabre: solo el arranque de sesión lleva `--startup`.
 - El archivo es texto (`[slot0]`, `[slot1]`… y una línea por dato): se puede abrir con el Notepad y
   cambiar la dirección a mano. Los colores transparentados van en una sola línea (`KeyColours`),
   separados por comas.

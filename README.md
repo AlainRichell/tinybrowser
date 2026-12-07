@@ -146,6 +146,11 @@ the windows are open; nothing about it is written until you save. Files that onl
 without a dialog, and `Ctrl+Alt+0…9` opens it again from any program; a number that was never saved
 does nothing. The files are ordinary snapshots, so they can also be opened from Explorer.
 
+**Guardar al inicio** in the options sheet keeps the current window (or its linked group) as
+`startup\<site>.to`; every `.to` in `%LOCALAPPDATA%\tinybrowser\startup\` opens when you log in.
+**Abrir carpeta** shows that list, and taking a file out of it is how you remove one. Only the login
+entry carries `--startup`, so an update that restarts the listener does not reopen the windows.
+
 ## Options
 
 The button with three lines and knobs opens the panel (click outside it or `Escape` closes it). The

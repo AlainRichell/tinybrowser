@@ -152,6 +152,8 @@ constexpr wchar_t kSettingsFile[] = L"tinybrowser.ini";
 constexpr wchar_t kContainersFile[] = L"containers.ini";
 // The ten snapshots the number chords keep, in a folder of their own beside containers.ini.
 constexpr wchar_t kShortcutsFolder[] = L"shortcuts";
+// Every .to in here opens when the user logs in: the folder is the list, and the listener opens it.
+constexpr wchar_t kStartupFolder[] = L"startup";
 constexpr wchar_t kSettingsSection[] = L"options";
 // The containers the machine has opened, one key each, in the order the menu shows them. The profile
 // itself lives in its folder; this section is only the menu, because WebView2 cannot list profiles.
@@ -1041,6 +1043,8 @@ void StepHistory(bool forward) {
 void DuplicateInNewInstance();  // defined with the placement helpers below
 void StateChord();  // Ctrl+Alt+G: freezes a page into a .to file, or brings one back
 void SaveShortcut(int number);  // Ctrl+Alt+Shift+0..9: the same photograph, to shortcuts\<digit>.to
+void SaveStartup();             // the panel: keep this window (or its group) for the login
+void OpenStartupFolder();       // ... and show the folder that holds those snapshots
 
 // Windows ships no eyedropper cursor, and a crosshair does not say "pick a colour". The pipette is
 // drawn here: a shaft with a round bulb at the end, black over a white halo so it reads on any
@@ -1864,6 +1868,20 @@ std::wstring ShortcutPath(int number, bool createFolder) {
   wchar_t name[8] = {};
   wsprintfW(name, L"%d.to", number);
   return shortcuts + L"\\" + name;
+}
+
+// The folder the listener reads at login. Creating it is the save's business; opening the folder to
+// look at it can create it too, so the button never lands on an error.
+std::wstring StartupFolder(bool createFolder) {
+  const std::wstring folder = UserDataFolder();
+  if (folder.empty()) {
+    return std::wstring();
+  }
+  const std::wstring startup = folder + L"\\" + kStartupFolder;
+  if (createFolder) {
+    CreateDirectoryW(startup.c_str(), nullptr);
+  }
+  return startup;
 }
 
 // A name typed into the panel is remembered as typed; the folder is what the engine creates for it,
@@ -3577,6 +3595,10 @@ void OnBarCommand(const std::wstring& message) {
       }
       RefreshPanelOrBar(L"setup");
       break;
+    // From the options sheet: keep this window (or its linked group) as a startup snapshot, and open
+    // the folder so the files can be seen or taken out.
+    case L'L': SaveStartup(); break;
+    case L'D': OpenStartupFolder(); break;
     // The panel over the page closed itself; there is nothing left to track.
     case L'Z': g_pagePanel.clear(); break;
     case L'X': PostMessageW(g_window, WM_CLOSE, 0, 0); break;
@@ -4802,10 +4824,38 @@ LRESULT CALLBACK ListenerProc(HWND window, UINT message, WPARAM wparam, LPARAM l
   return DefWindowProcW(window, message, wparam, lparam);
 }
 
+// The login half: every .to in startup\ opens, in the order Explorer would list them. Each file is a
+// whole window (or a group), and the process that gets it fans the group out by itself.
+void OpenStartupStates() {
+  const std::wstring folder = StartupFolder(false);
+  if (folder.empty()) {
+    return;
+  }
+  std::vector<std::wstring> files;
+  WIN32_FIND_DATAW found = {};
+  HANDLE search = FindFirstFileW((folder + L"\\*.to").c_str(), &found);
+  if (search != INVALID_HANDLE_VALUE) {
+    do {
+      if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        files.push_back(folder + L"\\" + found.cFileName);
+      }
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+  }
+  std::sort(files.begin(), files.end(),
+            [](const std::wstring& left, const std::wstring& right) {
+              return lstrcmpiW(left.c_str(), right.c_str()) < 0;
+            });
+  for (const std::wstring& file : files) {
+    const std::wstring arguments = L"\"" + file + L"\"";
+    ShellExecuteW(nullptr, L"open", CurrentExe().c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL);
+  }
+}
+
 // The hidden half of the app: no engine, no page, no window on screen -- one hotkey and the window
 // that receives it. It waits in about 10 MB; the engine an open window loads is the expensive part,
 // and this process never touches it.
-int RunListener() {
+int RunListener(bool openStartup) {
   // One listener per session. A second one would fail to register the chord and leave anyway; the
   // name makes that answer immediate instead of two processes racing for the same keys.
   HANDLE owner = CreateMutexW(nullptr, FALSE, kListenerOwner);
@@ -4847,6 +4897,9 @@ int RunListener() {
     RegisterHotKey(window, kListenerShortcutHotkey + digit, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
                    L'0' + digit);
   }
+  if (openStartup) {
+    OpenStartupStates();  // the login entry is the only one that brings the saved windows back
+  }
   MSG message = {};
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     TranslateMessage(&message);
@@ -4867,7 +4920,7 @@ void WriteListenerRunValue(bool present) {
     return;
   }
   if (present) {
-    const std::wstring command = L"\"" + InstalledExe() + L"\" --listener";
+    const std::wstring command = L"\"" + InstalledExe() + L"\" --listener --startup";
     RegSetValueExW(key, kListenerRunValue, 0, REG_SZ,
                    reinterpret_cast<const BYTE*>(command.c_str()),
                    (DWORD)((command.size() + 1) * sizeof(wchar_t)));
@@ -5337,6 +5390,35 @@ void SaveShortcut(int number) {
   const std::wstring path = ShortcutPath(number, true);
   if (!path.empty()) {
     WriteState(path, state);
+  }
+}
+
+// The panel's "Guardar al inicio": the same snapshot Ctrl+Alt+G takes, straight into the startup
+// folder under the site's name. A linked window takes its whole group, like the dialog does.
+void SaveStartup() {
+  TinyState state;
+  if (!BuildState(&state)) {
+    return;
+  }
+  std::vector<std::wstring> bodies;
+  if (g_linked) {
+    if (!CollectLinkedStates(&bodies)) {
+      bodies.push_back(StateFields(state));
+    }
+  } else {
+    bodies.push_back(StateFields(state));
+  }
+  const std::wstring folder = StartupFolder(true);
+  if (folder.empty()) {
+    return;
+  }
+  WriteStateBodies(folder + L"\\" + NameFromUrl(g_url), bodies);
+}
+
+void OpenStartupFolder() {
+  const std::wstring folder = StartupFolder(true);
+  if (!folder.empty()) {
+    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   }
 }
 
@@ -7190,6 +7272,7 @@ constexpr wchar_t kPanelStyle[] = LR"CSS(<style>
 #tiny-panel .cont{display:flex;align-items:center;gap:4px}
 #tiny-panel .actions{display:flex;gap:3px;margin:2px 0}
 #tiny-panel .actions button{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tiny-panel .wide{display:block;width:100%;height:18px;margin-top:3px;font-size:10px}
 #tiny-panel .note{margin-top:3px;color:#5b6b7d}
 #tiny-panel .k{display:inline-block;min-width:58px;color:#7fb3d5}
 </style>)CSS";
@@ -7228,6 +7311,8 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
     html += std::wstring(L"<label><input type='checkbox' data-on='W1' data-off='W0'") +
             (g_stripCloseWindow ? L" checked" : L"") +
             L"><span>La X de la tira cierra la ventana</span></label>";
+    html += L"<button class='wide' data-cmd='L'>Guardar al inicio</button>"
+            L"<button class='wide' data-cmd='D'>Abrir carpeta</button>";
     html +=
         std::wstring(
             L"<label class='range'><span>Rango del color</span><span class='value' id='tp-rangeval'>") +
@@ -7308,7 +7393,7 @@ void ShowPagePanel(const wchar_t* which) {
       L"if(el.type==='range'){el.oninput=function(){var v=document.getElementById('tp-rangeval');"
       L"if(v){v.textContent=el.value;}};}});"
       L"d.querySelectorAll('[data-cmd]').forEach(function(el){el.onclick=function(){"
-      L"var c=el.dataset.cmd;if(c==='Z'){close();}else{post(c);}};});"
+      L"var c=el.dataset.cmd;if(c==='Z'){close();}else{post(c);if(c==='L'){close();}};}});"
       // The corners travel on every step, like the bar's slider: no file, only the shape.
       L"var cr=d.querySelector('#tp-corner');"
       L"if(cr){cr.oninput=function(){post('R'+cr.value);"
@@ -7785,8 +7870,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
     return UninstallFromCommandLine();
   }
   // The login entry and the install panel both run this one: no window, no engine, no options read.
-  if (lstrcmpiW(arguments.c_str(), L"--listener") == 0) {
-    return RunListener();
+  // Only the login entry carries --startup; an update restarts the listener without reopening the
+  // startup snapshots.
+  if (lstrcmpiW(arguments.c_str(), L"--listener") == 0 ||
+      lstrcmpiW(arguments.c_str(), L"--listener --startup") == 0) {
+    return RunListener(lstrcmpiW(arguments.c_str(), L"--listener --startup") == 0);
   }
   LoadSettings();
   // The container list moved to the user's data folder: import the rows the old options file still
