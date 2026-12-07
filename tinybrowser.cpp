@@ -126,6 +126,12 @@ constexpr UINT kCommandClosed = 22;
 // Ctrl+Alt+Shift+0..9: freeze this window into shortcuts\<digit>.to. One id per digit, so the
 // message loop can tell which one was pressed.
 constexpr UINT kHotkeySaveShortcut = 30;
+// Ctrl+Alt+L: this window joins or leaves the linked group Ctrl+Alt+G saves as one file.
+constexpr UINT kHotkeyLink = 25;
+// The saving window asks every peer for its state; the answer comes back as WM_COPYDATA, so no
+// pointer crosses the process boundary.
+constexpr UINT kAskLinkState = WM_APP + 6;
+constexpr ULONG_PTR kLinkReplyTag = 0x544C4C52;  // 'TLLR'
 // Asked with SendMessage by the copy that owns the chord: the answer is the flag above.
 constexpr UINT kAskHiddenByW = WM_APP + 3;
 // Asked by the listener before Ctrl+Alt+T opens anything: does this window still have nothing but its
@@ -246,6 +252,13 @@ struct WinComposition {
   wuc::SpriteVisual skeletonCard{nullptr};
   float skeletonWidth = -1.0f;  // last size the two clips were built for
   float skeletonHeight = -1.0f;
+  // The blue ring around a window in a linked group: a blue sprite clipped to the band between the
+  // window's outline and the same outline two pixels in. Hidden by opacity, like the skeleton.
+  wuc::SpriteVisual linkRing{nullptr};
+  wuc::CompositionGeometricClip linkClip{nullptr};
+  float linkWidth = -1.0f;
+  float linkHeight = -1.0f;
+  float linkRadius = -1.0f;
   wuc::CompositionGeometricClip clip{nullptr};
   wuc::CompositionPathGeometry pathGeometry{nullptr};
   winrt::com_ptr<ID2D1Factory> d2dFactory;
@@ -285,8 +298,17 @@ std::wstring g_url;
 // always means a page that was really there.
 int g_documents = 0;
 std::wstring g_startTarget;  // URL given on the command line, if any
+int g_slotIndex = 0;           // --slot N: which section of a composite .to this process shows
 RECT g_placedRect = {};        // --place x y width height, when a duplicate asks for its spot
 bool g_hasPlacedRect = false;
+// Ctrl+Alt+L: this window joins the group that Ctrl+Alt+G saves as one .to. The stamp is the link
+// time, so the slots come out in the order the user linked them; the group itself is not persisted.
+bool g_linked = false;
+ULONGLONG g_linkStamp = 0;
+// A save in progress asks every peer for its state; the answers land here, with the stamp that
+// orders them the way the windows were linked.
+std::vector<std::pair<ULONGLONG, std::wstring>> g_linkReplies;
+bool g_collectingLinks = false;
 wchar_t g_resizeEdge[3] = {};  // edges being dragged ("", "n", "se", ...), empty when idle
 POINT g_lastMove = {};         // pointer position of the previous step: a step is a step, so a
                                // window held back by a neighbour never stores up distance
@@ -822,6 +844,9 @@ void ShowPagePanel(const wchar_t* which);  // options over the page, without lea
 void SetPinned(bool on);       // per window: over every other window, or an ordinary one
 void UpdateHaloOverlay();      // the invisible surface that owns the outside band's cursor
 void UpdateWindowClip();       // the compositor's superellipse for the engine's visual
+void ToggleLinked();           // Ctrl+Alt+L: this window joins or leaves the group a save takes
+void UpdateLinkRing();         // the blue ring that marks a linked window
+bool CollectLinkedStates(std::vector<std::wstring>* bodies);  // every linked window's slot body
 void ApplyFlip();              // the render mirror on the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
 void ShowStartSkeleton();      // the block painted before the engine has a document
@@ -1454,6 +1479,8 @@ void HandleHotkey(UINT id, LPARAM data) {
   } else if (id == kHotkeyFlipV) {
     g_flipV = !g_flipV;
     ApplyFlip();
+  } else if (id == kHotkeyLink) {
+    ToggleLinked();
   } else if (id >= kHotkeySaveShortcut && id < kHotkeySaveShortcut + 10) {
     SaveShortcut((int)(id - kHotkeySaveShortcut));
   } else if (id == kCommandHideAll) {
@@ -1544,6 +1571,7 @@ constexpr UINT kHotkeyKeyW = L'W';
 constexpr UINT kHotkeyKeyO = L'O';
 constexpr UINT kHotkeyKeyH = L'H';
 constexpr UINT kHotkeyKeyV = L'V';
+constexpr UINT kHotkeyKeyL = L'L';
 
 struct HotkeyChord {
   UINT key;
@@ -1561,8 +1589,9 @@ constexpr HotkeyChord kHotkeys[] = {
     {kHotkeyKeyO, kHotkeyNoHide},
     {kHotkeyKeyH, kHotkeyFlipH},
     {kHotkeyKeyV, kHotkeyFlipV},
+    {kHotkeyKeyL, kHotkeyLink},
 };
-constexpr int kHotkeyCount = 11;
+constexpr int kHotkeyCount = 12;
 
 // Only one copy of the app drives Ctrl+Alt+C. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
@@ -2216,6 +2245,17 @@ void LaunchPeek(const std::wstring& text) {
     return;
   }
   const std::wstring arguments = L"--peek \"" + text + L"\"";
+  ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+// A composite .to opens one window per slot: the process that got the file keeps slot0 and starts
+// the rest, each with --slot N, so every window applies its own section and its own container.
+void LaunchStateSlot(const std::wstring& path, int slot) {
+  wchar_t exe[MAX_PATH] = {};
+  if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+    return;
+  }
+  const std::wstring arguments = L"--slot " + std::to_wstring(slot) + L" \"" + path + L"\"";
   ShellExecuteW(nullptr, L"open", exe, arguments.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
@@ -4042,7 +4082,11 @@ void FitAndPlace() {
 // occupies, the zoom it is drawn at and the colours it made transparent. Plain key=value text,
 // written with the same profile calls as the options file, so there is no parser here and it can be
 // read in Notepad.
-constexpr wchar_t kStateSection[] = L"tiny";
+// Every window a snapshot holds is a [slotN] section, slot0 first, after the [tiny] header that
+// names the file: that header is how a .to says it is a tiny object and not any other .ini.
+constexpr wchar_t kStateHeader[] = L"tiny";
+constexpr wchar_t kSlotSectionFormat[] = L"slot%d";
+constexpr int kMaxSlots = 16;
 constexpr wchar_t kStateFileExtension[] = L".to";
 constexpr wchar_t kStateProgId[] = L"TinyBrowser.to";
 // The id this app wrote before the product had a name. Registry key names are case-insensitive, so
@@ -4114,19 +4158,19 @@ void ParseColourList(const wchar_t* text, std::vector<COLORREF>* colours) {
   }
 }
 
-bool ReadState(const std::wstring& path, TinyState* state) {
+bool ReadStateSection(const std::wstring& path, const wchar_t* section, TinyState* state) {
   if (!state || path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
     return false;
   }
   wchar_t url[2048] = {};
-  if (!GetPrivateProfileStringW(kStateSection, L"Url", L"", url, ARRAYSIZE(url), path.c_str())) {
-    return false;  // no [tiny] section: not one of ours
+  if (!GetPrivateProfileStringW(section, L"Url", L"", url, ARRAYSIZE(url), path.c_str())) {
+    return false;  // no such section: not one of ours
   }
   state->url = url;
-  const int left = (int)GetPrivateProfileIntW(kStateSection, L"Left", 0, path.c_str());
-  const int top = (int)GetPrivateProfileIntW(kStateSection, L"Top", 0, path.c_str());
-  const int width = (int)GetPrivateProfileIntW(kStateSection, L"Width", 0, path.c_str());
-  const int height = (int)GetPrivateProfileIntW(kStateSection, L"Height", 0, path.c_str());
+  const int left = (int)GetPrivateProfileIntW(section, L"Left", 0, path.c_str());
+  const int top = (int)GetPrivateProfileIntW(section, L"Top", 0, path.c_str());
+  const int width = (int)GetPrivateProfileIntW(section, L"Width", 0, path.c_str());
+  const int height = (int)GetPrivateProfileIntW(section, L"Height", 0, path.c_str());
   state->hasRect = width >= kMinWidth && height >= kMinHeight;
   if (state->hasRect) {
     state->rect.left = left;
@@ -4135,74 +4179,96 @@ bool ReadState(const std::wstring& path, TinyState* state) {
     state->rect.bottom = top + height;
   }
   wchar_t colours[512] = {};
-  GetPrivateProfileStringW(kStateSection, L"KeyColours", L"", colours, ARRAYSIZE(colours),
-                           path.c_str());
+  GetPrivateProfileStringW(section, L"KeyColours", L"", colours, ARRAYSIZE(colours), path.c_str());
   ParseColourList(colours, &state->keyColours);
   if (state->keyColours.empty() &&
-      GetPrivateProfileIntW(kStateSection, L"Keyed", 0, path.c_str()) != 0) {
+      GetPrivateProfileIntW(section, L"Keyed", 0, path.c_str()) != 0) {
     // Saved before the list existed: one colour, and nothing else.
     state->keyColours.push_back(
-        (COLORREF)GetPrivateProfileIntW(kStateSection, L"KeyColour", 0, path.c_str()));
+        (COLORREF)GetPrivateProfileIntW(section, L"KeyColour", 0, path.c_str()));
   }
-  const int range =
-      (int)GetPrivateProfileIntW(kStateSection, L"KeyRange", kKeyRangeMax + 1, path.c_str());
+  const int range = (int)GetPrivateProfileIntW(section, L"KeyRange", kKeyRangeMax + 1, path.c_str());
   state->keyRange = range <= kKeyRangeMax ? range : -1;
   // Wider than the fit's own limits on purpose: Ctrl+wheel can zoom a page past 100 %, and a state
   // that cannot remember that would come back looking nothing like it was saved.
-  const int zoom = (int)GetPrivateProfileIntW(kStateSection, L"Zoom", 0, path.c_str());
+  const int zoom = (int)GetPrivateProfileIntW(section, L"Zoom", 0, path.c_str());
   if (zoom >= 50 && zoom <= 5000) {
     state->zoom = zoom;
   }
   // Older snapshots say nothing about the pin: they open pinned, which was the only behaviour then.
-  const int pinned = (int)GetPrivateProfileIntW(kStateSection, L"Pinned", (UINT)-1, path.c_str());
+  const int pinned = (int)GetPrivateProfileIntW(section, L"Pinned", (UINT)-1, path.c_str());
   state->pinned = (pinned == 0 || pinned == 1) ? pinned : -1;
   // Older snapshots say nothing about the corners: the window opens with the rectangle it had.
-  const int radius = (int)GetPrivateProfileIntW(kStateSection, L"Radius", (UINT)-1, path.c_str());
+  const int radius = (int)GetPrivateProfileIntW(section, L"Radius", (UINT)-1, path.c_str());
   state->radius = (radius >= 0 && radius <= kCornerMax) ? radius : -1;
   // Older snapshots say nothing about hiding: the window keeps its own answer.
-  const int noHide = (int)GetPrivateProfileIntW(kStateSection, L"NoHide", (UINT)-1, path.c_str());
+  const int noHide = (int)GetPrivateProfileIntW(section, L"NoHide", (UINT)-1, path.c_str());
   state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
-  const int flip = (int)GetPrivateProfileIntW(kStateSection, L"Flip", 0, path.c_str());
+  const int flip = (int)GetPrivateProfileIntW(section, L"Flip", 0, path.c_str());
   state->flip = (flip >= 0 && flip <= 3) ? flip : 0;
   // A snapshot without Container was taken before containers existed, which is the Default profile. A
   // name a folder would reject is folded the way the panel folds what the user types.
   wchar_t container[128] = {};
-  GetPrivateProfileStringW(kStateSection, L"Container", L"", container, ARRAYSIZE(container),
-                           path.c_str());
+  GetPrivateProfileStringW(section, L"Container", L"", container, ARRAYSIZE(container), path.c_str());
   state->container = SanitiseContainerName(container);
   return !state->url.empty();
 }
 
-// The file is written whole: a key the snapshot does not carry cannot survive from an older save.
-bool WriteState(const std::wstring& path, const TinyState& state) {
-  if (path.empty()) {
+// Every [slotN] the file carries, in order, up to the first missing one. The [tiny] header has to
+// be there: a file with slots but without it is not a tiny object. A file that only carries the old
+// [tiny] section, with no slots, is not read either.
+bool ReadStates(const std::wstring& path, std::vector<TinyState>* states) {
+  if (!states) {
     return false;
   }
-  DeleteFileW(path.c_str());
-  wchar_t value[64] = {};
-  WritePrivateProfileStringW(kStateSection, L"Version", L"1", path.c_str());
-  WritePrivateProfileStringW(kStateSection, L"Url", state.url.c_str(), path.c_str());
+  states->clear();
+  wchar_t header[16] = {};
+  if (GetPrivateProfileStringW(kStateHeader, L"Version", L"", header, ARRAYSIZE(header),
+                               path.c_str()) == 0) {
+    return false;  // no [tiny] header: not one of ours
+  }
+  for (int index = 0; index < kMaxSlots; ++index) {
+    wchar_t section[16] = {};
+    wsprintfW(section, kSlotSectionFormat, index);
+    TinyState state;
+    if (!ReadStateSection(path, section, &state)) {
+      break;
+    }
+    states->push_back(std::move(state));
+  }
+  return !states->empty();
+}
+
+// One slot as it goes into the file, and as a linked window hands it to the one that saves: the same
+// keys Ctrl+Alt+G has always written, without the section header.
+std::wstring StateFields(const TinyState& state) {
+  std::wstring text = L"Version=1\r\n";
+  auto append = [&text](const wchar_t* key, const std::wstring& value) {
+    text += key;
+    text += L'=';
+    text += value;
+    text += L"\r\n";
+  };
+  auto appendNumber = [&append](const wchar_t* key, int value) {
+    wchar_t number[16] = {};
+    wsprintfW(number, L"%d", value);
+    append(key, number);
+  };
+  append(L"Url", state.url);
   if (state.hasRect) {
-    wsprintfW(value, L"%d", (int)state.rect.left);
-    WritePrivateProfileStringW(kStateSection, L"Left", value, path.c_str());
-    wsprintfW(value, L"%d", (int)state.rect.top);
-    WritePrivateProfileStringW(kStateSection, L"Top", value, path.c_str());
-    wsprintfW(value, L"%d", (int)(state.rect.right - state.rect.left));
-    WritePrivateProfileStringW(kStateSection, L"Width", value, path.c_str());
-    wsprintfW(value, L"%d", (int)(state.rect.bottom - state.rect.top));
-    WritePrivateProfileStringW(kStateSection, L"Height", value, path.c_str());
+    appendNumber(L"Left", (int)state.rect.left);
+    appendNumber(L"Top", (int)state.rect.top);
+    appendNumber(L"Width", (int)(state.rect.right - state.rect.left));
+    appendNumber(L"Height", (int)(state.rect.bottom - state.rect.top));
   }
   if (state.zoom > 0) {
-    wsprintfW(value, L"%d", state.zoom);
-    WritePrivateProfileStringW(kStateSection, L"Zoom", value, path.c_str());
+    appendNumber(L"Zoom", state.zoom);
   }
-  // Default writes nothing: a window that never asked for a container saves the same file it always
-  // did, and older builds keep opening it.
+  // Default writes nothing: a window that never asked for a container leaves the key out.
   if (!state.container.empty()) {
-    WritePrivateProfileStringW(kStateSection, L"Container", state.container.c_str(), path.c_str());
+    append(L"Container", state.container);
   }
-  wsprintfW(value, L"%d", state.keyColours.empty() ? 0 : 1);
-  WritePrivateProfileStringW(kStateSection, L"Keyed", value, path.c_str());
+  appendNumber(L"Keyed", state.keyColours.empty() ? 0 : 1);
   if (!state.keyColours.empty()) {
     std::wstring list;
     for (COLORREF colour : state.keyColours) {
@@ -4213,27 +4279,60 @@ bool WriteState(const std::wstring& path, const TinyState& state) {
       wsprintfW(number, L"%u", (unsigned)colour);
       list += number;
     }
-    WritePrivateProfileStringW(kStateSection, L"KeyColours", list.c_str(), path.c_str());
-    // The first one again under the old name: an older build still opens the file keying something.
-    wsprintfW(value, L"%u", (unsigned)state.keyColours.front());
-    WritePrivateProfileStringW(kStateSection, L"KeyColour", value, path.c_str());
+    append(L"KeyColours", list);
   }
-  wsprintfW(value, L"%d", state.keyRange);
-  WritePrivateProfileStringW(kStateSection, L"KeyRange", value, path.c_str());
-  wsprintfW(value, L"%d", state.pinned == 0 ? 0 : 1);
-  WritePrivateProfileStringW(kStateSection, L"Pinned", value, path.c_str());
-  // Always written, zero included: a snapshot taken square has to come back square. Older builds
-  // ignore the key, and older files without it still open with the shape the window had.
-  wsprintfW(value, L"%d", state.radius);
-  WritePrivateProfileStringW(kStateSection, L"Radius", value, path.c_str());
-  // Always written, zero included, like the shape: a window that may be hidden says so too, and
-  // older builds simply ignore the key.
-  wsprintfW(value, L"%d", state.noHide != 0 ? 1 : 0);
-  WritePrivateProfileStringW(kStateSection, L"NoHide", value, path.c_str());
-  // The flip travels with the snapshot like the corners do: the file freezes how the window looked.
-  wsprintfW(value, L"%d", state.flip);
-  WritePrivateProfileStringW(kStateSection, L"Flip", value, path.c_str());
+  appendNumber(L"KeyRange", state.keyRange);
+  appendNumber(L"Pinned", state.pinned == 0 ? 0 : 1);
+  // Always written, zero included: a snapshot taken square has to come back square.
+  appendNumber(L"Radius", state.radius);
+  appendNumber(L"NoHide", state.noHide != 0 ? 1 : 0);
+  appendNumber(L"Flip", state.flip);
+  return text;
+}
+
+// The file is written whole: a key the snapshot does not carry cannot survive from an older save.
+// Unicode with a BOM because that is what the profile calls read back as wide text; the file is
+// written here, not key by key, so a slot that came from another window lands exactly as it was.
+bool WriteStateBodies(const std::wstring& path, const std::vector<std::wstring>& bodies) {
+  if (path.empty() || bodies.empty()) {
+    return false;
+  }
+  std::wstring text;
+  text += L'\uFEFF';
+  // The header names the file before any slot: a tiny object, not another .ini with the same keys.
+  text += L'[';
+  text += kStateHeader;
+  text += L"]\r\nVersion=1\r\n\r\n";
+  for (size_t index = 0; index < bodies.size(); ++index) {
+    wchar_t section[16] = {};
+    wsprintfW(section, kSlotSectionFormat, (int)index);
+    text += L'[';
+    text += section;
+    text += L"]\r\n";
+    text += bodies[index];
+    if (!text.empty() && text.back() != L'\n') {
+      text += L"\r\n";
+    }
+    text += L"\r\n";
+  }
+  DeleteFileW(path.c_str());
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  DWORD written = 0;
+  const DWORD bytes = (DWORD)(text.size() * sizeof(wchar_t));
+  const BOOL ok = WriteFile(file, text.c_str(), bytes, &written, nullptr);
+  CloseHandle(file);
+  if (!ok || written != bytes) {
+    return false;
+  }
   return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+bool WriteState(const std::wstring& path, const TinyState& state) {
+  return WriteStateBodies(path, {StateFields(state)});
 }
 
 // The folder the last .to came from, kept for this run only: which file is in use is the file's
@@ -5154,10 +5253,67 @@ bool BuildState(TinyState* state) {
 }
 
 // Ctrl+Alt+G on a page: freeze this window into a file.
+// The linked windows answer with their state over WM_COPYDATA; this window adds its own. The slots
+// come out in link order, which is what the stamps are for. A peer that does not answer in time is
+// simply not in the file.
+bool CollectLinkedStates(std::vector<std::wstring>* bodies) {
+  if (!bodies || g_collectingLinks) {
+    return false;
+  }
+  bodies->clear();
+  CollectInstances();
+  std::vector<HWND> peers;
+  for (HWND window : g_instances) {
+    if (window != g_window) {
+      peers.push_back(window);
+    }
+  }
+  g_linkReplies.clear();
+  g_collectingLinks = true;
+  for (HWND peer : peers) {
+    PostMessageW(peer, kAskLinkState, (WPARAM)g_window, 0);
+  }
+  const ULONGLONG deadline = GetTickCount64() + 700;
+  while ((int)g_linkReplies.size() < (int)peers.size() && GetTickCount64() < deadline) {
+    MSG message = {};
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // lets the sent answers land here
+    Sleep(2);
+  }
+  g_collectingLinks = false;
+  TinyState mine;
+  if (!BuildState(&mine)) {
+    return false;
+  }
+  std::vector<std::pair<ULONGLONG, std::wstring>> slots;
+  slots.push_back({g_linkStamp, StateFields(mine)});
+  for (const auto& reply : g_linkReplies) {
+    slots.push_back(reply);
+  }
+  std::sort(slots.begin(), slots.end(),
+            [](const std::pair<ULONGLONG, std::wstring>& left,
+               const std::pair<ULONGLONG, std::wstring>& right) {
+              return left.first < right.first;
+            });
+  for (const auto& slot : slots) {
+    bodies->push_back(slot.second);
+  }
+  return true;
+}
+
+// Ctrl+Alt+G on a page: freeze this window into a file. A linked window takes its whole group with
+// it, one [slotN] per window; an unlinked one writes the single slot it always did.
 void SaveState() {
   TinyState state;
   if (!BuildState(&state)) {
     return;
+  }
+  std::vector<std::wstring> bodies;
+  if (g_linked) {
+    if (!CollectLinkedStates(&bodies)) {
+      bodies.push_back(StateFields(state));
+    }
+  } else {
+    bodies.push_back(StateFields(state));
   }
   wchar_t path[MAX_PATH * 2] = {};
   if (!AskStateToSave(path, ARRAYSIZE(path), NameFromUrl(g_url), g_stateFolder)) {
@@ -5166,7 +5322,7 @@ void SaveState() {
   if (!IsStatePath(path)) {
     StringCchCatW(path, ARRAYSIZE(path), kStateFileExtension);
   }
-  if (WriteState(path, state)) {
+  if (WriteStateBodies(path, bodies)) {
     RememberStateFolder(path);
     EnsureAssociation();  // a file nothing can open is half a feature
   }
@@ -5198,10 +5354,13 @@ void StateChord() {
   if (!AskStateToOpen(picked, ARRAYSIZE(picked), g_stateFolder)) {
     return;
   }
-  TinyState state;
-  if (ReadState(picked, &state)) {
-    ApplyState(state);
+  std::vector<TinyState> states;
+  if (ReadStates(picked, &states) && !states.empty()) {
+    ApplyState(states[0]);
     RememberStateFolder(picked);
+    for (size_t index = 1; index < states.size(); ++index) {
+      LaunchStateSlot(picked, (int)index);
+    }
   }
 }
 
@@ -5678,17 +5837,24 @@ struct GeoSource : winrt::implements<GeoSource, winrt::Windows::Graphics::IGeome
 
 // The same superellipse as the rest of the file, as a filled D2D figure in DIPs. It is the shape the
 // compositor clips with; nothing here depends on the page.
-void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, float radius) {
+void WindowOutlinePoints(std::vector<D2D1_POINT_2F>* points, float width, float height,
+                         float radius) {
+  if (radius <= 0.0f) {
+    points->push_back(D2D1::Point2F(0.0f, 0.0f));
+    points->push_back(D2D1::Point2F(width, 0.0f));
+    points->push_back(D2D1::Point2F(width, height));
+    points->push_back(D2D1::Point2F(0.0f, height));
+    return;
+  }
   const int steps = 48;
   const double half = 3.14159265358979323846 / 2.0;
   const double power = 2.0 / kCornerExponent;
-  std::vector<D2D1_POINT_2F> points;
   auto arc = [&](double centreX, double centreY, double dx, double dy, double from, double to) {
     for (int i = 0; i <= steps; ++i) {
       const double angle = from + (to - from) * i / steps;
       const double c = (std::max)(0.0, std::cos(angle));
       const double s = (std::max)(0.0, std::sin(angle));
-      points.push_back(D2D1::Point2F(
+      points->push_back(D2D1::Point2F(
           (float)(centreX + dx * radius * std::pow(c, power)),
           (float)(centreY + dy * radius * std::pow(s, power))));
     }
@@ -5697,11 +5863,23 @@ void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, f
   arc(width - radius, radius, 1, -1, half, 0);
   arc(width - radius, height - radius, 1, 1, 0, half);
   arc(radius, height - radius, -1, 1, half, 0);
+}
+
+void AddWindowFigure(ID2D1GeometrySink* sink, const std::vector<D2D1_POINT_2F>& points) {
+  if (points.empty()) {
+    return;
+  }
   sink->BeginFigure(points.front(), D2D1_FIGURE_BEGIN_FILLED);
   for (size_t i = 1; i < points.size(); ++i) {
     sink->AddLine(points[i]);
   }
   sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+}
+
+void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, float radius) {
+  std::vector<D2D1_POINT_2F> points;
+  WindowOutlinePoints(&points, width, height, radius);
+  AddWindowFigure(sink, points);
 }
 
 // The skeleton is one card with the window's margin and a ring cut out of it. The ring is a real
@@ -5777,6 +5955,42 @@ winrt::com_ptr<ID2D1Geometry> BuildSkeletonClip(float width, float height, float
   return geometry;
 }
 
+// The band a linked window shows: the window outline and the same outline inset by the ring's
+// thickness, wound the other way so the fill rule leaves only the band.
+winrt::com_ptr<ID2D1Geometry> BuildLinkRing(float width, float height, float radius,
+                                            float thickness) {
+  if (!g_wincomp.d2dFactory) {
+    return nullptr;
+  }
+  winrt::com_ptr<ID2D1PathGeometry> geometry;
+  if (FAILED(g_wincomp.d2dFactory->CreatePathGeometry(geometry.put()))) {
+    return nullptr;
+  }
+  winrt::com_ptr<ID2D1GeometrySink> sink;
+  if (FAILED(geometry->Open(sink.put()))) {
+    return nullptr;
+  }
+  sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+  std::vector<D2D1_POINT_2F> outer;
+  WindowOutlinePoints(&outer, width, height, radius);
+  AddWindowFigure(sink.get(), outer);
+  const float inset = (std::min)(thickness, (std::min)(width, height) / 2.0f);
+  std::vector<D2D1_POINT_2F> inner;
+  WindowOutlinePoints(&inner, (std::max)(1.0f, width - 2.0f * inset),
+                      (std::max)(1.0f, height - 2.0f * inset),
+                      (std::max)(0.0f, radius - inset));
+  for (auto& point : inner) {
+    point.x += inset;
+    point.y += inset;
+  }
+  std::reverse(inner.begin(), inner.end());
+  AddWindowFigure(sink.get(), inner);
+  if (FAILED(sink->Close())) {
+    return nullptr;
+  }
+  return geometry;
+}
+
 // The host's block is one card with the window's margin; it lives inside the window clip, so the
 // corners it shows are the window's shape and not a square painted over them.
 void LayoutStartSkeleton(float width, float height) {
@@ -5838,6 +6052,7 @@ void UpdateWindowClip() {
     if (g_wincomp.skeleton) {
       g_wincomp.skeleton.Clip(nullptr);
     }
+    UpdateLinkRing();
     return;
   }
   const float radius = (float)(radiusPx / scale);
@@ -5860,6 +6075,66 @@ void UpdateWindowClip() {
   if (g_wincomp.skeleton) {
     g_wincomp.skeleton.Clip(g_wincomp.clip);  // la misma superelipse que la pagina
   }
+  UpdateLinkRing();
+}
+
+// The blue a linked window wears. Two layout pixels inside the shape: the page keeps every pixel it
+// had except the border the ring covers, which is what "marked" means on a window with no frame.
+constexpr float kLinkRingThickness = 2.0f;
+
+// A linked window wears the ring inside its shape. The ring is one blue sprite clipped to the band;
+// like the skeleton, hiding it is opacity zero, because the visual collection has no remove.
+void UpdateLinkRing() {
+  if (!g_wincomp.compositor || !g_wincomp.root) {
+    return;
+  }
+  if (!g_linked) {
+    if (g_wincomp.linkRing) {
+      g_wincomp.linkRing.Opacity(0.0f);
+    }
+    return;
+  }
+  if (!g_wincomp.linkRing) {
+    g_wincomp.linkRing = g_wincomp.compositor.CreateSpriteVisual();
+    const auto blue = winrt::Windows::UI::ColorHelper::FromArgb(255, 47, 129, 247);
+    g_wincomp.linkRing.Brush(g_wincomp.compositor.CreateColorBrush(blue));
+    g_wincomp.root.Children().InsertAtTop(g_wincomp.linkRing);
+  }
+  RECT client = {};
+  if (!GetClientRect(g_window, &client)) {
+    return;
+  }
+  const double scale = (double)WindowDpi(g_window) / 96.0;
+  const float width = (float)((client.right - client.left) / scale);
+  const float height = (float)((client.bottom - client.top) / scale);
+  const float radius = (float)(VisibleCornerRadiusPx() / scale);
+  g_wincomp.linkRing.Size({width, height});
+  if (width != g_wincomp.linkWidth || height != g_wincomp.linkHeight ||
+      radius != g_wincomp.linkRadius) {
+    g_wincomp.linkWidth = width;
+    g_wincomp.linkHeight = height;
+    g_wincomp.linkRadius = radius;
+    g_wincomp.linkClip = nullptr;
+    const auto geometry = BuildLinkRing(width, height, radius, kLinkRingThickness);
+    if (geometry) {
+      const auto path = wuc::CompositionPath(winrt::make<GeoSource>(geometry));
+      g_wincomp.linkClip = g_wincomp.compositor.CreateGeometricClip(
+          g_wincomp.compositor.CreatePathGeometry(path));
+      g_wincomp.linkRing.Clip(g_wincomp.linkClip);
+    }
+  }
+  g_wincomp.linkRing.Opacity(1.0f);
+}
+
+// Ctrl+Alt+L: the window joins or leaves the group the next Ctrl+Alt+G saves. The bar has no page to
+// put in a slot, so there is nothing to link there.
+void ToggleLinked() {
+  if (!g_window || g_showingBar || g_url.empty() || g_closing) {
+    return;
+  }
+  g_linked = !g_linked;
+  g_linkStamp = g_linked ? GetTickCount64() : 0;
+  UpdateLinkRing();
 }
 
 // Mirrors the engine's visual around the window. The clip is the same superellipse on both axes, so
@@ -6539,6 +6814,45 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     // an unused window is the start bar on screen with no address ever opened in it.
     case kAskPristine:
       return (IsWindowVisible(window) && g_showingBar && g_url.empty() && !g_picking) ? 1 : 0;
+    case kAskLinkState: {
+      // A save is collecting the group: answer with this window's section body, or "0" when it is
+      // not linked. WM_COPYDATA carries it, so the pointer never crosses a process boundary.
+      std::wstring payload = L"0";
+      if (g_linked) {
+        TinyState state;
+        if (BuildState(&state)) {
+          wchar_t stamp[32] = {};
+          wsprintfW(stamp, L"%I64u", g_linkStamp);
+          payload = std::wstring(L"1\n") + stamp + L"\n" + StateFields(state);
+        }
+      }
+      COPYDATASTRUCT copy = {};
+      copy.dwData = kLinkReplyTag;
+      copy.cbData = (DWORD)((payload.size() + 1) * sizeof(wchar_t));
+      copy.lpData = (void*)payload.c_str();
+      SendMessageW((HWND)wparam, WM_COPYDATA, (WPARAM)g_window, (LPARAM)&copy);
+      return 0;
+    }
+    case WM_COPYDATA: {
+      const auto* copy = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (copy && copy->dwData == kLinkReplyTag && copy->lpData && copy->cbData >= sizeof(wchar_t)) {
+        const wchar_t* text = static_cast<const wchar_t*>(copy->lpData);
+        const size_t length = copy->cbData / sizeof(wchar_t);
+        const std::wstring payload(text, wcsnlen(text, length));
+        if (!payload.empty() && payload[0] == L'1') {
+          const size_t first = payload.find(L'\n');
+          const size_t second =
+              first == std::wstring::npos ? std::wstring::npos : payload.find(L'\n', first + 1);
+          if (second != std::wstring::npos) {
+            const ULONGLONG stamp = std::wcstoull(payload.substr(first + 1, second - first - 1).c_str(),
+                                                  nullptr, 10);
+            g_linkReplies.push_back({stamp, payload.substr(second + 1)});
+          }
+        }
+        return TRUE;
+      }
+      break;
+    }
     case WM_SETCURSOR:
       if (g_picking && g_pickCursor) {
         SetCursor(g_pickCursor);
@@ -6940,6 +7254,7 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   html += L"<div><span class='k'>Ctrl+Alt+T</span>ventana nueva</div>";
   html += L"<div><span class='k'>Ctrl+Alt+D</span>duplicar</div>";
   html += L"<div><span class='k'>Ctrl+Alt+G</span>guardar / cargar</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+L</span>linkear la ventana</div>";
   html += L"<div><span class='k'>Ctrl+Alt+0&hellip;9</span>abrir atajo</div>";
   html += L"<div><span class='k'>Ctrl+Alt+May&uacute;s+0&hellip;9</span>guardar atajo</div>";
   html += L"<div><span class='k'>Ctrl+Alt+Z</span>atr&aacute;s</div>";
@@ -7548,6 +7863,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
         rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
       }
       g_container = SanitiseContainerName(name);
+    } else if (option == L"--slot") {
+      // A composite .to opens one process per window: this one shows section N of the file.
+      g_slotIndex = (int)std::wcstol(rest.c_str(), nullptr, 10);
+      const size_t end = rest.find(L' ');
+      rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else {
       break;
     }
@@ -7559,34 +7879,47 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   // Explorer hands a double-clicked .to over as the only argument, and it is a snapshot rather
   // than an address: opening it is what the file is for.
   if (IsStatePath(g_startTarget)) {
-    TinyState state;
-    if (ReadState(g_startTarget, &state)) {
+    std::vector<TinyState> states;
+    if (ReadStates(g_startTarget, &states)) {
       const std::wstring statePath = g_startTarget;
-      g_startTarget = state.url;
-      if (state.hasRect) {
-        g_placedRect = KeepOnDesktop(state.rect);
-        g_hasPlacedRect = true;
+      const int wanted = g_slotIndex > 0 ? g_slotIndex : 0;
+      if (wanted >= (int)states.size()) {
+        g_startTarget.clear();  // the file changed under a child: it opens as a bar instead
+      } else {
+        const TinyState& state = states[wanted];
+        g_startTarget = state.url;
+        if (state.hasRect) {
+          g_placedRect = KeepOnDesktop(state.rect);
+          g_hasPlacedRect = true;
+        }
+        g_stateZoom = state.zoom;
+        g_keyColours = state.keyColours;
+        // The window is created in the container the file carries, so the engine it starts with is
+        // already that profile and nothing has to be reloaded afterwards.
+        g_container = state.container;
+        if (state.pinned >= 0) {
+          g_pinned = state.pinned != 0;  // the window is created with the pin the file carries
+        }
+        if (state.radius >= 0) {
+          g_cornerRadius = state.radius;  // ... and with the shape it carries
+        }
+        g_flipH = (state.flip & 1) != 0;  // ... and the mirror it carries
+        g_flipV = (state.flip & 2) != 0;
+        if (state.noHide >= 0) {
+          g_noHide = state.noHide != 0;  // ... and its answer to hiding
+        }
+        if (state.keyRange >= 0) {
+          UseStateKeyRange(state.keyRange);  // the snapshot's margin, not the app's
+        }
+        RememberStateFolder(statePath);
+        // Slot0 is the process Explorer, the listener or a number chord started: it brings the rest
+        // of the group with it, one process per section.
+        if (wanted == 0) {
+          for (size_t index = 1; index < states.size(); ++index) {
+            LaunchStateSlot(statePath, (int)index);
+          }
+        }
       }
-      g_stateZoom = state.zoom;
-      g_keyColours = state.keyColours;
-      // The window is created in the container the file carries, so the engine it starts with is
-      // already that profile and nothing has to be reloaded afterwards.
-      g_container = state.container;
-      if (state.pinned >= 0) {
-        g_pinned = state.pinned != 0;  // the window is created with the pin the file carries
-      }
-      if (state.radius >= 0) {
-        g_cornerRadius = state.radius;  // ... and with the shape it carries
-      }
-      g_flipH = (state.flip & 1) != 0;  // ... and the mirror it carries
-      g_flipV = (state.flip & 2) != 0;
-      if (state.noHide >= 0) {
-        g_noHide = state.noHide != 0;  // ... and its answer to hiding
-      }
-      if (state.keyRange >= 0) {
-        UseStateKeyRange(state.keyRange);  // the snapshot's margin, not the app's
-      }
-      RememberStateFolder(statePath);
     } else {
       g_startTarget.clear();  // unreadable: the bar, not a search for a path
     }

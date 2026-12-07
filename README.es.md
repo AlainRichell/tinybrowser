@@ -34,6 +34,9 @@ se copia a cualquier PC con Windows y anda.
   escalan: sus controles mantienen el mismo tamaño, tenga la ventana el tamaño que tenga.
 - `Ctrl+Alt+S` vuelve a la barra desde cualquier página, `Ctrl+Alt+Z` va atrás, `Ctrl+Alt+D` duplica
   en otra ventana y `Ctrl+Alt+X` cierra.
+- `Ctrl+Alt+L` marca o desmarca la ventana con un borde azul; `Ctrl+Alt+G` sobre una marcada guarda
+  todo el grupo en un `.to`, una sección por ventana y en el orden en que se linkearon. Al abrirlo se
+  abre una ventana por sección.
 - `Ctrl+Alt+Mayús+0…9` guarda la ventana actual como `0.to` … `9.to` en
   `%LOCALAPPDATA%\tinybrowser\shortcuts\`, sin diálogo; `Ctrl+Alt+0…9` abre ese atajo desde cualquier
   programa, y si ese número nunca se guardó no hace nada. Son `.to` normales: vuelven con la
@@ -125,7 +128,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.33, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.34, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -144,9 +147,14 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - `Ctrl+Alt+G` en la pantalla de inicio es la otra mitad: abre el selector de Windows para elegir
   cuál de los `.to` cargar. Durante esa ejecución el selector vuelve a abrirse en la última carpeta
   usada; nada de esto se guarda en el archivo de opciones.
-- El archivo es texto (`[tiny]` y una línea por dato): se puede abrir con el Notepad y cambiar la
-  dirección a mano. Los colores transparentados van en una sola línea (`KeyColours`), separados por
-  comas.
+- El `.to` abre con la cabecera `[tiny]` (la que dice que es un tiny object) y después una sección
+  por ventana (`[slot0]`, `[slot1]`…). `Ctrl+Alt+L` marca o desmarca la ventana con un borde azul y
+  `Ctrl+Alt+G` sobre una marcada escribe todas las marcadas, en el orden en que se linkearon; al
+  abrirlo se abre una ventana por sección. Sin marcar, `Ctrl+Alt+G` guarda solo esa ventana como
+  `[slot0]`. Los `.to` viejos, que solo tenían `[tiny]` sin slots, ya no se leen.
+- El archivo es texto (`[slot0]`, `[slot1]`… y una línea por dato): se puede abrir con el Notepad y
+  cambiar la dirección a mano. Los colores transparentados van en una sola línea (`KeyColours`),
+  separados por comas.
 - Dos cosas que conviene saber: el zoom guardado manda mientras esa página esté abierta (aunque
   redimensiones la ventana; el ajuste automático vuelve al abrir otra dirección en la barra), y el
   rango del color que trae el `.to` vale **sólo para esa ventana**: no se escribe en

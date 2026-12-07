@@ -1,5 +1,16 @@
 # Novedades
 
+## 1.1.34 - 2026-12-05
+
+- **.to por slots y ventanas linkeadas.** El `.to` abre con la cabecera `[tiny]` que identifica el
+  archivo y después una sección `[slot0]`, `[slot1]`… por ventana, cada una con su dirección,
+  rectángulo, zoom, colores y contenedor. `Ctrl+Alt+L` marca la ventana con un borde azul y
+  `Ctrl+Alt+G` sobre una marcada guarda todo el grupo, en el orden en que se linkearon; al abrirlo se
+  abre una ventana por slot. Una ventana sola es solo `[slot0]`, y `Ctrl+Alt+G` sobre una ventana sin
+  marcar sigue guardando solo esa. El formato viejo, que solo tenía `[tiny]` sin slots, deja de
+  leerse.
+- La versión sube a **1.1.34**.
+
 ## 1.1.33 - 2026-12-05
 
 - **Atajos numéricos.** `Ctrl+Alt+Mayús+0…9` guarda la ventana actual como `0.to` … `9.to` en
