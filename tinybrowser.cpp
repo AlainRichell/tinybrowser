@@ -1070,38 +1070,11 @@ void OpenStartupFolder();       // ... and show the folder that holds those snap
 // literal 32x32 pixel map in the Graphen style: a black dropper with a one-pixel white outline, no
 // antialiasing, a rubber bulb, a wide collar, a tapered glass tube and a short mouthpiece. The map is
 // the single source of truth; the picked colour is the 'L' liquid and the tip pixel stays clear so the
-// pointer rests on the colour it is reading.
+// pointer rests on the colour it is reading. The DIB, the mask and a base copy of the sprite are made
+// once: a colour change copies that base and patches the liquid cells instead of allocating two GDI
+// objects and visiting 1024 cells, which is what a rebuild used to cost.
 HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
   const int size = 32;  // Graphen cursors are a strict 32x32 grid; the pixels are not upscaled.
-
-  BITMAPV5HEADER header = {};
-  header.bV5Size = sizeof(header);
-  header.bV5Width = size;
-  header.bV5Height = -size;
-  header.bV5Planes = 1;
-  header.bV5BitCount = 32;
-  header.bV5Compression = BI_BITFIELDS;
-  header.bV5RedMask = 0x00FF0000;
-  header.bV5GreenMask = 0x0000FF00;
-  header.bV5BlueMask = 0x000000FF;
-  header.bV5AlphaMask = 0xFF000000;
-  void* pixels = nullptr;
-  HDC screen = GetDC(nullptr);
-  HBITMAP colour = CreateDIBSection(screen, (BITMAPINFO*)&header, DIB_RGB_COLORS, &pixels,
-                                    nullptr, 0);
-  ReleaseDC(nullptr, screen);
-  if (!colour || !pixels) {
-    return nullptr;
-  }
-  HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);  // all zero: use the colour bitmap
-
-  const DWORD white = 0xFFFFFFFF;
-  const DWORD black = 0xFF000000;
-  // An empty dropper holds amber; once the pointer moves it is the colour under the point.
-  const DWORD liquid =
-      hasPreview ? (0xFF000000 | ((DWORD)GetRValue(preview) << 16) |
-                    ((DWORD)GetGValue(preview) << 8) | (DWORD)GetBValue(preview))
-                 : 0xFFCA9444;
 
   // '.' clear, '#' black, 'W' white, 'L' live liquid. This is the sprite: editing a pixel is editing
   // one character. The distance-field rasterizer and its override table that used to generate it
@@ -1141,19 +1114,80 @@ HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
       "................................",
   };
 
-  DWORD palette[256] = {};
-  palette[(unsigned char)'.'] = 0;
-  palette[(unsigned char)'#'] = black;
-  palette[(unsigned char)'W'] = white;
-  palette[(unsigned char)'L'] = liquid;
+  struct Scratch {
+    HBITMAP colour = nullptr;
+    HBITMAP mask = nullptr;
+    void* pixels = nullptr;
+    DWORD base[32 * 32] = {};
+    int liquidAt[32 * 32] = {};
+    int liquidCount = 0;
+    bool ready = false;
+  };
+  static Scratch scratch;
 
-  DWORD* buffer = (DWORD*)pixels;
-  for (int y = 0; y < size; ++y) {
-    for (int x = 0; x < size; ++x) {
-      buffer[y * size + x] = palette[(unsigned char)kDropper[y][x]];
+  if (!scratch.ready) {
+    BITMAPV5HEADER header = {};
+    header.bV5Size = sizeof(header);
+    header.bV5Width = size;
+    header.bV5Height = -size;
+    header.bV5Planes = 1;
+    header.bV5BitCount = 32;
+    header.bV5Compression = BI_BITFIELDS;
+    header.bV5RedMask = 0x00FF0000;
+    header.bV5GreenMask = 0x0000FF00;
+    header.bV5BlueMask = 0x000000FF;
+    header.bV5AlphaMask = 0xFF000000;
+    HDC screen = GetDC(nullptr);
+    scratch.colour = CreateDIBSection(screen, (BITMAPINFO*)&header, DIB_RGB_COLORS,
+                                      &scratch.pixels, nullptr, 0);
+    ReleaseDC(nullptr, screen);
+    if (!scratch.colour || !scratch.pixels) {
+      if (scratch.colour) {
+        DeleteObject(scratch.colour);
+      }
+      scratch.colour = nullptr;
+      scratch.pixels = nullptr;
+      return nullptr;
     }
+    scratch.mask = CreateBitmap(size, size, 1, 1, nullptr);  // all zero: use the colour bitmap
+    if (!scratch.mask) {
+      DeleteObject(scratch.colour);
+      scratch.colour = nullptr;
+      scratch.pixels = nullptr;
+      return nullptr;
+    }
+
+    const DWORD white = 0xFFFFFFFF;
+    const DWORD black = 0xFF000000;
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        const int i = y * size + x;
+        const char c = kDropper[y][x];
+        if (c == '#') {
+          scratch.base[i] = black;
+        } else if (c == 'W') {
+          scratch.base[i] = white;
+        } else if (c == 'L') {
+          scratch.base[i] = 0;
+          scratch.liquidAt[scratch.liquidCount++] = i;
+        }
+      }
+    }
+    scratch.base[28 * size + 5] = 0;
+    scratch.ready = true;
   }
 
+  // An empty dropper holds amber; once the pointer moves it is the colour under the point.
+  const DWORD liquid =
+      hasPreview ? (0xFF000000 | ((DWORD)GetRValue(preview) << 16) |
+                    ((DWORD)GetGValue(preview) << 8) | (DWORD)GetBValue(preview))
+                 : 0xFFCA9444;
+
+  DWORD* buffer = (DWORD*)scratch.pixels;
+  CopyMemory(buffer, scratch.base, sizeof(scratch.base));
+  for (int i = 0; i < scratch.liquidCount; ++i) {
+    buffer[scratch.liquidAt[i]] = liquid;
+  }
   const int hotX = 5;
   const int hotY = 28;
   buffer[hotY * size + hotX] = 0;  // the pixel under the pointer stays clear
@@ -1162,12 +1196,10 @@ HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
   info.fIcon = FALSE;
   info.xHotspot = hotX;
   info.yHotspot = hotY;
-  info.hbmMask = mask;
-  info.hbmColor = colour;
-  HCURSOR cursor = (HCURSOR)CreateIconIndirect(&info);
-  DeleteObject(colour);
-  DeleteObject(mask);
-  return cursor;
+  info.hbmMask = scratch.mask;
+  info.hbmColor = scratch.colour;
+  // CreateIconIndirect copies both bitmaps, so the scratch stays reusable for the next colour.
+  return (HCURSOR)CreateIconIndirect(&info);
 }
 
 // The pixel under the tip, read from the desktop itself so it works over any window, not only ours.
