@@ -1,5 +1,14 @@
 # Novedades
 
+## 1.1.39 - 2026-12-05
+
+- **El tooltip de los enlaces sigue a la ventana.** El motor de WebView2 guarda la posición de la
+  ventana para colocar sus propios popups (el globo con la URL al pasar sobre un enlace, los
+  desplegables); en el hospedaje por composición no tiene una ventana hija de la que leerla, así que el
+  globo se quedaba donde nació la ventana aunque se moviera. Ahora tiny le avisa en cada movimiento
+  (`NotifyParentWindowPositionChanged`).
+- La versión sube a **1.1.39**.
+
 ## 1.1.38 - 2026-12-05
 
 - **`Ctrl+Alt+F` ahora es un switch** del paso del ratón: enciende y apaga. **`Ctrl+Alt++` y

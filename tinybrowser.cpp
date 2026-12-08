@@ -281,6 +281,10 @@ WinComposition g_wincomp;
 // change (WM_SIZE) or a new engine needs it.
 RECT g_engineBounds = {};
 bool g_engineBoundsValid = false;
+// The screen origin last sent to the engine for its own popups (the link status bubble, dropdowns):
+// composition hosting gives the engine no child window to read it from.
+POINT g_parentOrigin = {};
+bool g_parentOriginValid = false;
 HCURSOR g_pageCursor = nullptr;  // what the page wants under the pointer (links, text fields)
 ComPtr<ICoreWebView2Controller> g_controller;
 ComPtr<ICoreWebView2> g_webview;
@@ -862,6 +866,7 @@ void UpdateLinkRing();         // the blue ring that marks a linked window
 bool CollectLinkedStates(std::vector<std::wstring>* bodies);  // every linked window's slot body
 void ApplyFlip();              // the render mirror on the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+A and Ctrl+Alt+W leave it alone
+void NotifyParentOrigin();     // the screen origin the engine needs for its own popups
 void ApplyWindowAlpha(int alpha);  // the visual's opacity; the page's colour filter is not touched
 void SetAlpha(int alpha);          // per window: 20-100, the ghost's opacity
 void SetPass(bool on);             // per window: the mouse goes to whatever is behind
@@ -6534,6 +6539,7 @@ void AttachWebView() {
   g_engineBounds = bounds;
   g_engineBoundsValid = true;
   g_controller->put_IsVisible(TRUE);
+  NotifyParentOrigin();  // a new engine starts with the window where it is right now
   if (g_composition) {
     // El arbol al que pinta el motor. Solo el modo de composicion lo necesita.
     if (!StartComposition()) {
@@ -6799,6 +6805,7 @@ void TeardownEngine() {
   g_composition.Reset();
   g_wincomp = WinComposition{};
   g_engineBoundsValid = false;
+  g_parentOriginValid = false;  // the new engine has to be told where the window is
   g_flipApplied = false;
   g_startSkeletonShown = false;
   g_pageCursor = nullptr;
@@ -7018,6 +7025,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     case WM_WINDOWPOSCHANGED:
       RepositionStripIfShown();
       UpdateHaloOverlay();
+      NotifyParentOrigin();  // the engine's own popups follow the window, not where it was born
       break;
     case kHotkeyMessage:
       HandleHotkey((UINT)wparam, lparam);
@@ -7783,6 +7791,25 @@ void SetPinned(bool on) {
 // Ctrl+Alt+O and the Opciones row. Nothing to re-apply: the flag is read where hiding is decided.
 void SetNoHide(bool on) {
   g_noHide = on;
+}
+// The engine caches the screen origin of its window to place its own popups (the link status bubble,
+// dropdowns, the find bar). Composition hosting gives it no child window to ask, so the host tells it
+// on every real move; a repeated origin is not sent twice.
+void NotifyParentOrigin() {
+  if (!g_controller || !g_window) {
+    return;
+  }
+  RECT rect = {};
+  if (!GetWindowRect(g_window, &rect)) {
+    return;
+  }
+  if (g_parentOriginValid && rect.left == g_parentOrigin.x && rect.top == g_parentOrigin.y) {
+    return;
+  }
+  g_parentOrigin.x = rect.left;
+  g_parentOrigin.y = rect.top;
+  g_parentOriginValid = true;
+  g_controller->NotifyParentWindowPositionChanged();
 }
 // The alpha lives on the composition root, so the page's colour filter -- which sets alpha 0 on the
 // picked pixels -- is multiplied, not replaced: a keyed window keeps its holes and the rest fades.
