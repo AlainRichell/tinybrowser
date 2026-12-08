@@ -1,5 +1,11 @@
 # Novedades
 
+## 1.1.36 - 2026-12-05
+
+- **Se intercambiaron `Ctrl+Alt+A` y `Ctrl+Alt+C`.** `Ctrl+Alt+A` ahora oculta todas las ventanas (de
+  *all*) y `Ctrl+Alt+C` arma el gotero (de *colour*). Nada más cambia.
+- La versión sube a **1.1.36**.
+
 ## 1.1.35 - 2026-12-05
 
 - **Inicio automático de .to.** Todo `.to` que esté en `%LOCALAPPDATA%\tinybrowser\startup\` se abre

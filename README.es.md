@@ -41,7 +41,7 @@ se copia a cualquier PC con Windows y anda.
   `%LOCALAPPDATA%\tinybrowser\shortcuts\`, sin diálogo; `Ctrl+Alt+0…9` abre ese atajo desde cualquier
   programa, y si ese número nunca se guardó no hace nada. Son `.to` normales: vuelven con la
   dirección, el tamaño, el zoom y los colores.
-- `Ctrl+Alt+A` arma el gotero: el puntero se vuelve una pipeta y el clic en cualquier parte de la
+- `Ctrl+Alt+C` arma el gotero: el puntero se vuelve una pipeta y el clic en cualquier parte de la
   pantalla toma ese color. La punta de la pipeta es exactamente el píxel que se lee, y el bulbo
   muestra en vivo el color que va a desaparecer. El gotero sigue armado después de cada clic, así que
   podés tomar **varios colores seguidos** y todos se vuelven transparentes a la vez en **esa**
@@ -49,9 +49,9 @@ se copia a cualquier PC con Windows y anda.
   transparente lo devuelve a la vista sin tocar los demás, y entran hasta 12. Mientras dura, las
   barras de scroll (vertical y horizontal) se ocultan: una barra dibujada quedaría encima del
   agujero. `Escape` o el botón derecho salen del gotero y dejan todo lo elegido como está;
-  `Ctrl+Alt+A` en ese momento también sale, y otra vez `Ctrl+Alt+A` devuelve la ventana a la
+  `Ctrl+Alt+C` en ese momento también sale, y otra vez `Ctrl+Alt+C` devuelve la ventana a la
   normalidad, con sus barras.
-- `Ctrl+Alt+C` es todas o ninguna: si hay **al menos una** a la vista las oculta todas, y si no hay
+- `Ctrl+Alt+A` es todas o ninguna: si hay **al menos una** a la vista las oculta todas, y si no hay
   ninguna las muestra todas juntas. Con el icono del área de notificaciones activado, ese icono es la
   otra puerta de vuelta; al volver, la que retoma el teclado es la que estaba en uso.
 - `Ctrl+Alt+W` es **una sola ventana**: oculta la que estás usando y el siguiente `Ctrl+Alt+W` te
@@ -128,7 +128,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.35, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.36, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -211,7 +211,7 @@ al lado del exe, así que valen para todas las ventanas y siguen ahí la próxim
   deshabilitada en su lugar mientras aquella está apagada. El redimensionado empuja igual.
 - **Solo en notificaciones** (activado de fábrica): la ventana no ocupa un botón en la barra de tareas
   y en su lugar queda un icono en el área de notificaciones. Es **un solo icono para toda la app**: el
-  clic izquierdo muestra u oculta todas las ventanas (lo mismo que `Ctrl+Alt+C`) y el clic derecho abre
+  clic izquierdo muestra u oculta todas las ventanas (lo mismo que `Ctrl+Alt+A`) y el clic derecho abre
   el menú con mostrar/ocultar todas, ventana nueva y salir. Dos cosas que trae el cambio: la ventana
   tampoco aparece en `Alt+Tab` ni en la vista de tareas, y Windows 11 estrena los iconos nuevos dentro
   del desplegable `^` del área de notificaciones — hay que arrastrarlo una vez a la vista (o activarlo

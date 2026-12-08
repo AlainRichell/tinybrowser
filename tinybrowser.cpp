@@ -89,11 +89,11 @@ constexpr UINT kHotkeyBar = 1;        // Ctrl+Alt+S
 constexpr UINT kHotkeyQuit = 2;       // Ctrl+Alt+X
 constexpr UINT kHotkeyDuplicate = 3;  // Ctrl+Alt+D
 constexpr UINT kHotkeyBack = 4;       // Ctrl+Alt+Z
-constexpr UINT kHotkeyHide = 5;       // Ctrl+Alt+C
-constexpr UINT kHotkeyPick = 6;       // Ctrl+Alt+A
+constexpr UINT kHotkeyHide = 5;       // Ctrl+Alt+A
+constexpr UINT kHotkeyPick = 6;       // Ctrl+Alt+C
 constexpr UINT kHotkeyState = 7;      // Ctrl+Alt+G
 constexpr UINT kHotkeyOne = 8;        // Ctrl+Alt+W
-// Ctrl+Alt+O: this window stays on screen through Ctrl+Alt+C and Ctrl+Alt+W.
+// Ctrl+Alt+O: this window stays on screen through Ctrl+Alt+A and Ctrl+Alt+W.
 constexpr UINT kHotkeyNoHide = 9;
 // Ctrl+Alt+H / Ctrl+Alt+V: mirror the render on one axis; the input is mirrored to match.
 constexpr UINT kHotkeyFlipH = 23;
@@ -137,7 +137,7 @@ constexpr UINT kAskHiddenByW = WM_APP + 3;
 // Asked by the listener before Ctrl+Alt+T opens anything: does this window still have nothing but its
 // empty start page? The one that says yes is reused instead of opening another window just like it.
 constexpr UINT kAskPristine = WM_APP + 4;
-// Asked with SendMessage by the copy that owns Ctrl+Alt+C: may this window be hidden? A No ocultable
+// Asked with SendMessage by the copy that owns Ctrl+Alt+A: may this window be hidden? A No ocultable
 // window must not hold the chord in its hide direction, or the copies it did hide never come back.
 constexpr UINT kAskNoHide = WM_APP + 5;
 // The icon answers on its own message, away from the chords' kHotkeyMessage.
@@ -188,7 +188,7 @@ POINT g_pickAt = {};          // where the eyedropper was clicked
 bool g_blockOverlap = false;  // option: a window never ends up on top of another one
 bool g_pushOthers = false;    // option: the window being dragged moves its neighbours aside
 // Option: the window lives in the notification area instead of the taskbar. One icon answers for the
-// whole app -- the copy that owns Ctrl+Alt+C holds it -- because the taskbar grouped the copies into
+// whole app -- the copy that owns Ctrl+Alt+A holds it -- because the taskbar grouped the copies into
 // a single button and one icon per window would be worse than the button it replaces.
 bool g_trayOnly = true;
 // Per window, and on by default: pinned means it stays over every other window, which is what tiny
@@ -438,10 +438,10 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <div><span class="k">Ctrl+Alt+D</span> duplicar</div>
 <div><span class="k">Ctrl+Alt+G</span> guardar / cargar</div>
 <div><span class="k">Ctrl+Alt+Z</span> atr&aacute;s</div>
-<div><span class="k">Ctrl+Alt+C</span> ocultar</div>
+<div><span class="k">Ctrl+Alt+A</span> ocultar</div>
 <div><span class="k">Ctrl+Alt+W</span> ocultar una</div>
 <div><span class="k">Ctrl+Alt+O</span> no ocultable</div>
-<div><span class="k">Ctrl+Alt+A</span> gotero</div>
+<div><span class="k">Ctrl+Alt+C</span> gotero</div>
 <div><span class="k">Ctrl+Alt+X</span> cerrar</div>
 <div><span class="k">Alt+arrastrar</span> mover</div>
 <div id="closepanel">clic para cerrar</div>
@@ -450,7 +450,7 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <div id="settings"%SETTINGS_HIDDEN%>
 <div class="title">Contenedor<select id="container" title="Contenedor">%CONTAINER_OPTIONS%</select><input id="containernew" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="nombre" hidden></div>
 <label class="inline" title="Solo esta ventana"><span>Esquinas</span><input type="range" id="corner" min="0" max="256" step="1" value="%CORNER_RADIUS%"><span class="value" id="cornervalue">%CORNER_RADIUS%</span></label>
-<label title="Ctrl+Alt+C y Ctrl+Alt+W no la ocultan (Ctrl+Alt+O)"><input type="checkbox" id="nohide"%CHECKED_NOHIDE%><span>No ocultable</span></label>
+<label title="Ctrl+Alt+A y Ctrl+Alt+W no la ocultan (Ctrl+Alt+O)"><input type="checkbox" id="nohide"%CHECKED_NOHIDE%><span>No ocultable</span></label>
 <label><input type="checkbox" id="nooverlap"%CHECKED_OVERLAP%><span>No solapar ventanas</span></label>
 <label><input type="checkbox" id="push"%CHECKED_PUSH%%PUSH_DISABLED%><span>Al arrastrar, empujar otras</span></label>
 <label><input type="checkbox" id="trayonly"%CHECKED_TRAY%><span>Solo en notificaciones</span></label>
@@ -850,7 +850,7 @@ void ToggleLinked();           // Ctrl+Alt+L: this window joins or leaves the gr
 void UpdateLinkRing();         // the blue ring that marks a linked window
 bool CollectLinkedStates(std::vector<std::wstring>* bodies);  // every linked window's slot body
 void ApplyFlip();              // the render mirror on the engine's visual
-void SetNoHide(bool on);       // per window: Ctrl+Alt+C and Ctrl+Alt+W leave it alone
+void SetNoHide(bool on);       // per window: Ctrl+Alt+A and Ctrl+Alt+W leave it alone
 void ShowStartSkeleton();      // the block painted before the engine has a document
 void HideStartSkeleton();      // ... and its exit, once that page says it finished
 void DestroyStrip();
@@ -1333,7 +1333,7 @@ void StopPicking() {
   SetCursor(LoadCursorW(nullptr, IDC_ARROW));
 }
 
-// Ctrl+Alt+A: armed -> stop picking, keying -> clear every colour, otherwise arm the eyedropper.
+// Ctrl+Alt+C: armed -> stop picking, keying -> clear every colour, otherwise arm the eyedropper.
 void TogglePicking() {
   if (!g_window) {
     return;
@@ -1365,7 +1365,7 @@ void ApplyTrayMode();           // the icon follows this copy and the app-wide s
 void UpdateTrayTip();
 void ToggleOneInstance();       // Ctrl+Alt+W, below the all-or-nothing chord
 
-// Ctrl+Alt+C and the notification icon are the two ways in and out of hiding: a hidden window
+// Ctrl+Alt+A and the notification icon are the two ways in and out of hiding: a hidden window
 // leaves the taskbar and the z-order, so nothing else on screen could bring it back.
 void ToggleAllInstances();  // defined with the app-wide chord below
 
@@ -1586,8 +1586,8 @@ constexpr HotkeyChord kHotkeys[] = {
     {kHotkeyKeyX, kHotkeyQuit},
     {kHotkeyKeyD, kHotkeyDuplicate},
     {kHotkeyKeyZ, kHotkeyBack},
-    {kHotkeyKeyC, kHotkeyHide},
-    {kHotkeyKeyA, kHotkeyPick},
+    {kHotkeyKeyC, kHotkeyPick},
+    {kHotkeyKeyA, kHotkeyHide},
     {kHotkeyKeyG, kHotkeyState},
     {kHotkeyKeyW, kHotkeyOne},
     {kHotkeyKeyO, kHotkeyNoHide},
@@ -1597,7 +1597,7 @@ constexpr HotkeyChord kHotkeys[] = {
 };
 constexpr int kHotkeyCount = 12;
 
-// Only one copy of the app drives Ctrl+Alt+C. The named object is the arbiter: whoever creates it
+// Only one copy of the app drives Ctrl+Alt+A. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
 constexpr wchar_t kChordOwner[] = L"TinyBrowserChordOwner";
 HANDLE g_chordOwner = nullptr;
@@ -1644,7 +1644,7 @@ void CollectInstances() {
       0);
 }
 
-// Whether Ctrl+Alt+C may still hide a copy. This window answers from its own flag; any other one
+// Whether Ctrl+Alt+A may still hide a copy. This window answers from its own flag; any other one
 // answers over a message, because every window is a process of its own. A peer that does not answer
 // counts as hideable: it is the peer itself that refuses the command, and this only picks which of
 // the two commands the press means.
@@ -1659,7 +1659,7 @@ bool InstanceMayHide(HWND peer) {
   return true;
 }
 
-// The direction Ctrl+Alt+C (and the icon) takes. A No ocultable window is visible for ever, so
+// The direction Ctrl+Alt+A (and the icon) takes. A No ocultable window is visible for ever, so
 // counting it in the raw "any copy visible" test would pin the chord to "hide" and the copies it did
 // hide could never come back.
 bool AnyHideableInstanceVisible() {
@@ -1672,7 +1672,7 @@ bool AnyHideableInstanceVisible() {
   return false;
 }
 
-// Ctrl+Alt+C acts on the whole app: one press hides every copy, the next brings every copy back.
+// Ctrl+Alt+A acts on the whole app: one press hides every copy, the next brings every copy back.
 // The direction comes from what is on screen at that moment -- any hideable copy visible means hide,
 // none means show -- so a mixed state repairs itself instead of each window flipping its own.
 void ToggleAllInstances() {
@@ -2145,7 +2145,7 @@ void UseStateKeyRange(int value) {
   g_keyRangeLocal = true;
 }
 
-// The notification area. One icon answers for the whole app: the copy that owns Ctrl+Alt+C holds it,
+// The notification area. One icon answers for the whole app: the copy that owns Ctrl+Alt+A holds it,
 // so eight windows still cost one icon -- the same grouping the taskbar did -- and a click does what
 // that chord does. Keeping the window out of the taskbar is a style, not a second window: the engine,
 // the colour key and the window geometry never learn about it.
@@ -2594,7 +2594,7 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
         }
         if (chord.id == kHotkeyOne) {
           // One window at a time, but still app-wide: only the owner acts, and it decides from the
-          // flags of every copy. Same hook-chain rule as Ctrl+Alt+C -- a copy that does not act has
+          // flags of every copy. Same hook-chain rule as Ctrl+Alt+A -- a copy that does not act has
           // to let the key through or the owner never sees the press.
           if (WeOwnTheChord()) {
             PostMessageW(g_window, kHotkeyMessage, kHotkeyOne, 0);
@@ -6888,7 +6888,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       // Synchronous on purpose: SendMessage hands the answer back to the copy that owns the chord,
       // which is the only one that needs it.
       return g_hiddenByW ? 1 : 0;
-    // ... and the same for Ctrl+Alt+C: 1 when this copy still lets itself be hidden, 0 when it is
+    // ... and the same for Ctrl+Alt+A: 1 when this copy still lets itself be hidden, 0 when it is
     // No ocultable and must not count towards the chord's direction.
     case kAskNoHide:
       return g_noHide ? 0 : 1;
@@ -7343,10 +7343,10 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   html += L"<div><span class='k'>Ctrl+Alt+0&hellip;9</span>abrir atajo</div>";
   html += L"<div><span class='k'>Ctrl+Alt+May&uacute;s+0&hellip;9</span>guardar atajo</div>";
   html += L"<div><span class='k'>Ctrl+Alt+Z</span>atr&aacute;s</div>";
-  html += L"<div><span class='k'>Ctrl+Alt+C</span>ocultar</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+A</span>ocultar</div>";
   html += L"<div><span class='k'>Ctrl+Alt+W</span>ocultar una</div>";
   html += L"<div><span class='k'>Ctrl+Alt+O</span>no ocultable</div>";
-  html += L"<div><span class='k'>Ctrl+Alt+A</span>gotero</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+C</span>gotero</div>";
   html += L"<div><span class='k'>Ctrl+Alt+X</span>cerrar</div>";
   html += L"<div><span class='k'>Alt+arrastrar</span>mover</div>";
   return html;

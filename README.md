@@ -26,7 +26,7 @@ any Windows PC and it runs.
 
 Because a whole browser is too much for "keep an eye on this one page". A 160×90 window is small
 enough to live in a corner and large enough to read once the page is scaled to fit, and it needs no
-window manager gymnastics: it is always on top, it can be pinned per window, and `Ctrl+Alt+C` hides
+window manager gymnastics: it is always on top, it can be pinned per window, and `Ctrl+Alt+A` hides
 every copy when you need the desktop back.
 
 The other half of the idea is weight. Embedding an engine would mean tens of megabytes; WebView2 is
@@ -59,8 +59,8 @@ the full table; the short version is size, install and per-window identity.
 | `Ctrl+Alt+S` | The one-line strip over the page, or back to the start bar |
 | `Ctrl+Alt+Z` | Back |
 | `Ctrl+Alt+D` | Duplicate this window (same size, 4 px of air, never on top of another) |
-| `Ctrl+Alt+A` | Colour eyedropper: pick colours that become see-through |
-| `Ctrl+Alt+C` | Hide every window, or bring them all back |
+| `Ctrl+Alt+C` | Colour eyedropper: pick colours that become see-through |
+| `Ctrl+Alt+A` | Hide every window, or bring them all back |
 | `Ctrl+Alt+W` | Hide this one window; the next press brings that same one back |
 | `Ctrl+Alt+G` | Save this window to a `.to` file, or load one |
 | `Ctrl+Alt+L` | Mark this window for the group the next save takes (blue ring) |
@@ -103,7 +103,7 @@ It is a WebView2 profile inside the same data folder, so it costs no extra brows
 
 ## Colour transparency
 
-`Ctrl+Alt+A` arms an eyedropper: the pointer becomes a pipette and a click anywhere on the screen
+`Ctrl+Alt+C` arms an eyedropper: the pointer becomes a pipette and a click anywhere on the screen
 picks that colour. Everything painted in that colour disappears from **that** window (and no other),
 so the desktop shows through. Pick several colours and they all go at once, up to 12; picking one
 again brings it back. `Escape` or the right button leaves the eyedropper with the colours as they are.
