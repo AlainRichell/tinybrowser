@@ -60,6 +60,8 @@ the full table; the short version is size, install and per-window identity.
 | `Ctrl+Alt+Z` | Back |
 | `Ctrl+Alt+D` | Duplicate this window (same size, 4 px of air, never on top of another) |
 | `Ctrl+Alt+C` | Colour eyedropper: pick colours that become see-through |
+| `Ctrl+Alt+F` | Toggle the mouse pass: clicks go to what is behind, or come back |
+| `Ctrl+Alt++` / `Ctrl+Alt+-` | Opacity up or down, five points a press (20-100 %) |
 | `Ctrl+Alt+A` | Hide every window, or bring them all back |
 | `Ctrl+Alt+W` | Hide this one window; the next press brings that same one back |
 | `Ctrl+Alt+G` | Save this window to a `.to` file, or load one |
@@ -115,6 +117,19 @@ that can differ by a level or two from what the page painted.
 Dragging a file onto the page keeps working while colours are keyed: the window receives the drop and
 hands it to the engine.
 
+## Ghost: opacity and click-through
+
+The options sheet over a page has **Opacidad** (20-100 %) and **Dejar pasar el mouse**. Opacity dims
+the whole window on the compositor root; the colours the eyedropper already made transparent stay
+transparent (the page filter and the fade multiply), so a keyed window keeps its holes and the rest
+fades. Click-through sends the mouse to whatever is behind, for tracing over a video or watching a
+dashboard without covering it; the strip stays usable, because it is a window of its own.
+`Ctrl+Alt+F` is the switch: it turns the pass on and off, and `Alt+click` on the window also brings
+the mouse back; the opacity stays as it was. `Ctrl+Alt++` and `Ctrl+Alt+-` walk the opacity five
+points at a time. While the eyedropper is armed the window is shown at 100 % so it reads the page's
+colour, and the fade returns when it stops. Both travel in the `.to` as `Alpha` and `Pass`, and
+`Ctrl+Alt+D` and Ctrl+click copy them; a peek is born normal.
+
 ## Rounded corners
 
 The **Esquinas** slider at the top of the options panel rounds the four corners of **that** window:
@@ -130,9 +145,9 @@ its own radius at 10 px so its address field and buttons stay inside the shape.
 ## Snapshots: `.to` files
 
 `Ctrl+Alt+G` on a page opens a save dialog and writes a **`.to`** file: the address, the window's
-position and size, the zoom, and the colours that were made transparent. Double-clicking it in
-Explorer opens tiny with that window exactly as it was. It is a text file, so you can edit the
-address with Notepad.
+position and size, the zoom, the colours that were made transparent, and the opacity and mouse pass
+of a ghost window. Double-clicking it in Explorer opens tiny with that window exactly as it was. It
+is a text file, so you can edit the address with Notepad.
 
 The file starts with a `[tiny]` header that names it, then the slots: `[slot0]`, `[slot1]`, … — one
 window each, with its own address, rectangle, zoom, colours and container. A window saved alone is one

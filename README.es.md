@@ -51,6 +51,13 @@ se copia a cualquier PC con Windows y anda.
   agujero. `Escape` o el botón derecho salen del gotero y dejan todo lo elegido como está;
   `Ctrl+Alt+C` en ese momento también sale, y otra vez `Ctrl+Alt+C` devuelve la ventana a la
   normalidad, con sus barras.
+- La ventana tiene dos cosas más, por ventana y sin tocar el gotero: **Opacidad** (20–100 %) en el
+  panel de opciones baja toda la ventana —los colores ya transparentados siguen invisibles y el resto
+  se vuelve translúcido— y **Dejar pasar el mouse** manda los clics a la app de atrás. `Ctrl+Alt+F` lo
+  enciende y lo apaga (switch), y `Alt+clic` sobre la ventana también trae el ratón de vuelta; la
+  opacidad se queda como está. `Ctrl+Alt++` y `Ctrl+Alt+-` suben y bajan la opacidad de 5 en 5. Con el gotero
+  armado la ventana se ve al 100 % para que el color escogido sea el de la página, y al salir vuelve
+  a su opacidad.
 - `Ctrl+Alt+A` es todas o ninguna: si hay **al menos una** a la vista las oculta todas, y si no hay
   ninguna las muestra todas juntas. Con el icono del área de notificaciones activado, ese icono es la
   otra puerta de vuelta; al volver, la que retoma el teclado es la que estaba en uso.
@@ -128,7 +135,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.36, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.38, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
@@ -158,7 +165,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
   los reabre: solo el arranque de sesión lleva `--startup`.
 - El archivo es texto (`[slot0]`, `[slot1]`… y una línea por dato): se puede abrir con el Notepad y
   cambiar la dirección a mano. Los colores transparentados van en una sola línea (`KeyColours`),
-  separados por comas.
+  separados por comas, y la opacidad y el paso del ratón van como `Alpha` y `Pass`.
 - Dos cosas que conviene saber: el zoom guardado manda mientras esa página esté abierta (aunque
   redimensiones la ventana; el ajuste automático vuelve al abrir otra dirección en la barra), y el
   rango del color que trae el `.to` vale **sólo para esa ventana**: no se escribe en

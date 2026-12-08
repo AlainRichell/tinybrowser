@@ -98,6 +98,9 @@ constexpr UINT kHotkeyNoHide = 9;
 // Ctrl+Alt+H / Ctrl+Alt+V: mirror the render on one axis; the input is mirrored to match.
 constexpr UINT kHotkeyFlipH = 23;
 constexpr UINT kHotkeyFlipV = 24;
+constexpr UINT kHotkeyPass = 26;  // Ctrl+Alt+F: gives the mouse back, opacity untouched
+constexpr UINT kHotkeyAlphaUp = 27;    // Ctrl+Alt++: five points more opaque
+constexpr UINT kHotkeyAlphaDown = 28;  // Ctrl+Alt+-: five points more transparent
 // No chord of its own: the forward button of the mouse is what sends it.
 constexpr UINT kHotkeyForward = 20;
 // What the hook -- and the close path -- posts to the window: wparam is one of the ids above.
@@ -170,6 +173,7 @@ HWND g_window = nullptr;
 // The halo's own window: an invisible surface that covers the outside band and answers the cursor.
 // It is owned by g_window, so it follows the window's z-order and goes away with it.
 HWND g_haloWindow = nullptr;
+extern HWND g_stripWindow;  // the floating strip is this window's own surface, declared for the hooks
 bool g_picking = false;       // eyedropper armed, waiting for the click
 // The colours this window is keying, in the order they were picked. An empty list is the plain
 // window; picking a colour that is already here takes it out, so one can go without clearing the rest.
@@ -202,6 +206,11 @@ int g_cornerRadius = 0;
 // Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
 // and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
 bool g_noHide = false;
+// Per window, like the pin: how opaque the whole composition tree is (20-100), and whether the mouse
+// passes through to whatever is behind. Neither is an app option and neither touches the page's
+// colour filter, which is what lets a keyed window still change its opacity; a .to carries both.
+int g_alpha = 100;
+bool g_pass = false;
 // A peek is a window born to be dismissed: it closes when it loses focus unless the user keeps it
 // with the page's Quedar button. It is not an app option; --peek is how a window is born that way.
 bool g_peek = false;
@@ -442,6 +451,8 @@ constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <div><span class="k">Ctrl+Alt+W</span> ocultar una</div>
 <div><span class="k">Ctrl+Alt+O</span> no ocultable</div>
 <div><span class="k">Ctrl+Alt+C</span> gotero</div>
+<div><span class="k">Ctrl+Alt+F</span> pasar el rat&oacute;n (switch)</div>
+<div><span class="k">Ctrl+Alt++ / -</span> opacidad &plusmn;5</div>
 <div><span class="k">Ctrl+Alt+X</span> cerrar</div>
 <div><span class="k">Alt+arrastrar</span> mover</div>
 <div id="closepanel">clic para cerrar</div>
@@ -851,6 +862,10 @@ void UpdateLinkRing();         // the blue ring that marks a linked window
 bool CollectLinkedStates(std::vector<std::wstring>* bodies);  // every linked window's slot body
 void ApplyFlip();              // the render mirror on the engine's visual
 void SetNoHide(bool on);       // per window: Ctrl+Alt+A and Ctrl+Alt+W leave it alone
+void ApplyWindowAlpha(int alpha);  // the visual's opacity; the page's colour filter is not touched
+void SetAlpha(int alpha);          // per window: 20-100, the ghost's opacity
+void SetPass(bool on);             // per window: the mouse goes to whatever is behind
+HWND TopWindowAt(POINT point);     // the top-level window the user sees at that point
 void ShowStartSkeleton();      // the block painted before the engine has a document
 void HideStartSkeleton();      // ... and its exit, once that page says it finished
 void DestroyStrip();
@@ -1331,6 +1346,7 @@ void StopPicking() {
   KillTimer(g_window, kPickTimer);
   ReleaseCapture();
   SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+  ApplyWindowAlpha(g_alpha);
 }
 
 // Ctrl+Alt+C: armed -> stop picking, keying -> clear every colour, otherwise arm the eyedropper.
@@ -1347,6 +1363,7 @@ void TogglePicking() {
     return;
   }
   g_picking = true;
+  ApplyWindowAlpha(100);  // the colour under the tip has to be the page's, not the desktop mixed in
   POINT tip = {};
   GetCursorPos(&tip);
   g_pickPreview = CLR_INVALID;
@@ -1527,6 +1544,25 @@ void HandleHotkey(UINT id, LPARAM data) {
       }
       CreateWebView();
     }
+  } else if (id == kHotkeyPass) {
+    const bool wasPassing = g_pass;
+    if (!wasPassing && !g_pagePanel.empty()) {
+      // The sheet lives in the page and would be unclickable once the mouse leaves: close it first.
+      if (g_webview) {
+        g_webview->ExecuteScript(
+            L"(function(){var p=document.getElementById('tiny-panel');if(p){p.remove();}})();",
+            nullptr);
+      }
+      g_pagePanel.clear();
+    }
+    SetPass(!wasPassing);
+    if (wasPassing) {
+      ShowInstance(true);
+    }
+  } else if (id == kHotkeyAlphaUp) {
+    SetAlpha(g_alpha + 5);
+  } else if (id == kHotkeyAlphaDown) {
+    SetAlpha(g_alpha - 5);
   } else if (id == kHotkeyPick) {
     TogglePicking();
   } else if (id == kCommandPick) {
@@ -1576,6 +1612,7 @@ constexpr UINT kHotkeyKeyO = L'O';
 constexpr UINT kHotkeyKeyH = L'H';
 constexpr UINT kHotkeyKeyV = L'V';
 constexpr UINT kHotkeyKeyL = L'L';
+constexpr UINT kHotkeyKeyF = L'F';
 
 struct HotkeyChord {
   UINT key;
@@ -1594,8 +1631,9 @@ constexpr HotkeyChord kHotkeys[] = {
     {kHotkeyKeyH, kHotkeyFlipH},
     {kHotkeyKeyV, kHotkeyFlipV},
     {kHotkeyKeyL, kHotkeyLink},
+    {kHotkeyKeyF, kHotkeyPass},
 };
-constexpr int kHotkeyCount = 12;
+constexpr int kHotkeyCount = 13;
 
 // Only one copy of the app drives Ctrl+Alt+A. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
@@ -2540,6 +2578,28 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
         break;
     }
 
+    // Ctrl+Alt+plus / minus walk the fade five points at a time. Same target rule as the pass: the
+    // copy the pointer is on, or the one in front, so a ghost under the cursor fades in place.
+    if (key->vkCode == VK_OEM_PLUS || key->vkCode == VK_ADD || key->vkCode == VK_OEM_MINUS ||
+        key->vkCode == VK_SUBTRACT) {
+      if (!pressed) {
+        return CallNextHookEx(nullptr, code, wparam, lparam);
+      }
+      if (g_ctrlDown && g_altDown) {
+        POINT at = {};
+        GetCursorPos(&at);
+        const HWND under = TopWindowAt(at);
+        const bool mine = under == g_window || under == g_stripWindow || under == g_haloWindow ||
+                          (under && GetWindow(under, GW_OWNER) == g_window);
+        if (IsWindowVisible(g_window) && (mine || GetForegroundWindow() == g_window)) {
+          const bool more = key->vkCode == VK_OEM_PLUS || key->vkCode == VK_ADD;
+          PostMessageW(g_window, kHotkeyMessage, more ? kHotkeyAlphaUp : kHotkeyAlphaDown, 0);
+          return 1;
+        }
+      }
+      return CallNextHookEx(nullptr, code, wparam, lparam);
+    }
+
     // Ctrl+Alt+Shift+0..9 keeps this window as shortcuts\<digit>.to. Only the copy the chord applies
     // to swallows the key; the rest let it through, or the copy in front never sees the press. The
     // digits are not in kHotkeys, so Ctrl+Alt+digit still reaches the listener, which owns it.
@@ -2602,6 +2662,21 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
           }
           break;
         }
+        if (chord.id == kHotkeyPass) {
+          // Only the copy the pointer is on toggles the pass: with clicks passing through, that is
+          // the one the user is pointing at, and it is usually not the foreground window. The strip
+          // and the resize band are owned by it, so pointing at them counts as pointing at the window.
+          POINT at = {};
+          GetCursorPos(&at);
+          const HWND under = TopWindowAt(at);
+          const bool mine = under == g_window || under == g_stripWindow || under == g_haloWindow ||
+                            (under && GetWindow(under, GW_OWNER) == g_window);
+          if (IsWindowVisible(g_window) && (mine || GetForegroundWindow() == g_window)) {
+            PostMessageW(g_window, kHotkeyMessage, kHotkeyPass, 0);
+            return 1;
+          }
+          break;
+        }
         // The per-window chords keep their rule, and a hidden window stays deaf to them: acting on
         // something nobody can see reads as a shortcut that does nothing.
         if (IsWindowVisible(g_window) && HotkeysApplyHere()) {
@@ -2637,6 +2712,26 @@ bool CornerCentre(int x, int y, int width, int height, int radius, int* centreX,
   *centreX = x < radius ? radius : (x >= width - radius ? width - radius : -1);
   *centreY = y < radius ? radius : (y >= height - radius ? height - radius : -1);
   return *centreX >= 0 && *centreY >= 0;
+}
+
+// The window the user sees at a point, walking the real z-order. WindowFromPoint is no use for a
+// window with the mouse passed through: it answers with whatever is behind it, which is the point.
+HWND TopWindowAt(POINT point) {
+  for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT)) {
+    if (!IsWindowVisible(window) || IsIconic(window)) {
+      continue;
+    }
+    RECT rect = {};
+    if (!GetWindowRect(window, &rect)) {
+      continue;
+    }
+    if (point.x < rect.left || point.x >= rect.right || point.y < rect.top ||
+        point.y >= rect.bottom) {
+      continue;
+    }
+    return window;
+  }
+  return nullptr;
 }
 
 bool InsideWindow(POINT point) {
@@ -3394,6 +3489,15 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
         return 1;
       }
     }
+    // A ghost that is passing clicks through gets its mouse back with Alt+click: the press belongs
+    // to the window the user is pointing at, and it must not reach the app behind either.
+    if (g_pass && wparam == WM_LBUTTONDOWN) {
+      const bool altDown = GetAsyncKeyState(VK_LMENU) < 0 || GetAsyncKeyState(VK_RMENU) < 0;
+      if (altDown && InsideWindow(point) && TopWindowAt(point) == g_window) {
+        PostMessageW(g_window, kHotkeyMessage, kHotkeyPass, 0);
+        return 1;
+      }
+    }
     // A mouse with the two extra buttons means back and forward in every browser, so they do here
     // too. The pointer decides which window answers -- the same z-order gate the left press uses,
     // because a covered window must not navigate on a click that lands on what is in front -- and the
@@ -3565,6 +3669,14 @@ void OnBarCommand(const std::wstring& message) {
     case L'Y': SetTrayOnly(message.size() > 1 && message[1] == L'1'); break;
     case L'T': SetKeyRange(std::wcstol(message.c_str() + 1, nullptr, 10)); break;
     case L'O': SetNoHide(message.size() > 1 && message[1] == L'1'); break;
+    // Ghost: the fade of the whole window and the mouse passing through. Both are per window and
+    // neither touches the page's colour filter, so a keyed window keeps its holes at any opacity.
+    case L'A':
+      if (message.size() > 1) {
+        SetAlpha((int)std::wcstol(message.c_str() + 1, nullptr, 10));
+      }
+      break;
+    case L'E': SetPass(message.size() > 1 && message[1] == L'1'); break;
     // Corners are a property of this window, like the pin: the slider changes the shape and nothing
     // is written anywhere, so it can travel on every step of the drag.
     case L'R': {
@@ -3897,7 +4009,8 @@ void UpdateHaloOverlay() {
     }
     return;
   }
-  const bool visible = IsWindowVisible(g_window) && !IsIconic(g_window) && !g_closing;
+  const bool visible =
+      IsWindowVisible(g_window) && !IsIconic(g_window) && !g_closing && !g_pass;
   if (!visible) {
     if (g_haloWindow) {
       ShowWindow(g_haloWindow, SW_HIDE);
@@ -4127,6 +4240,8 @@ struct TinyState {
   int radius = -1;    // 0-100; -1 when the file is older and says nothing, so the window stays square
   // 0 or 1; -1 when the file is older and says nothing, so the window keeps whatever it answers.
   int noHide = -1;
+  int alpha = -1;  // 20-100; -1 when the file is older and says nothing, so the fade stays as it is
+  int pass = -1;   // 0 or 1; -1 when the file is older, so the mouse stays as it is
   int flip = 0;      // bits: 1 horizontal, 2 vertical; older files open unflipped
   std::wstring container;  // empty in the Default profile, and in every file older than containers
 };
@@ -4226,6 +4341,11 @@ bool ReadStateSection(const std::wstring& path, const wchar_t* section, TinyStat
   // Older snapshots say nothing about hiding: the window keeps its own answer.
   const int noHide = (int)GetPrivateProfileIntW(section, L"NoHide", (UINT)-1, path.c_str());
   state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
+  // Older snapshots say nothing about the ghost: the window keeps its fade and its mouse.
+  const int alpha = (int)GetPrivateProfileIntW(section, L"Alpha", (UINT)-1, path.c_str());
+  state->alpha = (alpha >= 20 && alpha <= 100) ? alpha : -1;
+  const int pass = (int)GetPrivateProfileIntW(section, L"Pass", (UINT)-1, path.c_str());
+  state->pass = (pass == 0 || pass == 1) ? pass : -1;
   const int flip = (int)GetPrivateProfileIntW(section, L"Flip", 0, path.c_str());
   state->flip = (flip >= 0 && flip <= 3) ? flip : 0;
   // A snapshot without Container was taken before containers existed, which is the Default profile. A
@@ -4309,6 +4429,9 @@ std::wstring StateFields(const TinyState& state) {
   appendNumber(L"Radius", state.radius);
   appendNumber(L"NoHide", state.noHide != 0 ? 1 : 0);
   appendNumber(L"Flip", state.flip);
+  // Written always, like the flip: a window saved ghost comes back ghost, and a normal one normal.
+  appendNumber(L"Alpha", state.alpha < 0 ? 100 : state.alpha);
+  appendNumber(L"Pass", state.pass > 0 ? 1 : 0);
   return text;
 }
 
@@ -5252,6 +5375,12 @@ void ApplyState(const TinyState& state) {
   if (state.noHide >= 0) {
     SetNoHide(state.noHide != 0);  // ... and its answer to hiding
   }
+  if (state.alpha >= 0) {
+    SetAlpha(state.alpha);  // the fade the snapshot froze
+  }
+  if (state.pass >= 0) {
+    SetPass(state.pass != 0);  // ... and whether its mouse passed through
+  }
   // The page lives inside the container, so a snapshot taken in another one is loaded by a new
   // engine: it travels as the pending target, the same path the engine already uses when it is
   // recreated -- and the keyed colours above are what that engine is created with.
@@ -5295,6 +5424,8 @@ bool BuildState(TinyState* state) {
   state->radius = g_cornerRadius;
   state->noHide = g_noHide ? 1 : 0;
   state->flip = (g_flipH ? 1 : 0) | (g_flipV ? 2 : 0);
+  state->alpha = g_alpha;
+  state->pass = g_pass ? 1 : 0;
   state->container = g_container;  // the copy comes back in the jar it was photographed in
   if (g_controller) {
     double zoom = 1.0;
@@ -5682,6 +5813,18 @@ void OpenNewInstance(const std::wstring& url, bool carryKey, bool peek = false) 
   // a new window and does not.
   if (carryKey && g_noHide) {
     arguments += L" --nohide";
+  }
+  // Ghost travels with the copy: the fade and the pass are properties of the window it copies. A
+  // peek is a glance born to be dismissed, so it stays a normal, interactive window.
+  if (!peek) {
+    if (g_alpha < 100) {
+      wchar_t fade[16] = {};
+      wsprintfW(fade, L" --alpha %d", g_alpha);
+      arguments += fade;
+    }
+    if (g_pass) {
+      arguments += L" --pass";
+    }
   }
   // Shift+Ctrl+click asks for the link without keeping it: the window is born as a peek.
   if (peek) {
@@ -6291,6 +6434,8 @@ bool CreateCompositionTree() {
     }
     g_wincomp.webView = g_wincomp.compositor.CreateContainerVisual();
     g_wincomp.root.Children().InsertAtTop(g_wincomp.webView);
+    // The whole window's fade is one number on the root; the page's keyed holes keep their alpha 0.
+    g_wincomp.root.Opacity((g_picking ? 100 : g_alpha) / 100.0f);
     result = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, g_wincomp.d2dFactory.put());
     if (FAILED(result)) {
       ReportFailure(L"D2D1CreateFactory", result);
@@ -7282,6 +7427,8 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   wsprintfW(range, L"%d", g_keyRange);
   wchar_t corners[8] = {};
   wsprintfW(corners, L"%d", g_cornerRadius);
+  wchar_t alpha[8] = {};
+  wsprintfW(alpha, L"%d", g_alpha);
   std::wstring html(kPanelStyle);
   if (which == L"settings") {
     html += L"<div class='title'>Opciones<button class='close' data-cmd='Z'>&#10005;</button></div>";
@@ -7290,6 +7437,15 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
                 L"<label class='inline' title='Solo esta ventana'><span>Esquinas</span>"
                 L"<input type='range' id='tp-corner' min='0' max='256' step='1' value='") +
             corners + L"'><span class='value' id='tp-cornerval'>" + corners + L"</span></label>";
+    // Ghost: the fade covers the whole window, keyed holes included in the multiply, and the pass is
+    // the mouse going to whatever is behind. Two rows, two independent per-window properties.
+    html += std::wstring(L"<label class='range'><span>Opacidad</span>"
+                         L"<span class='value' id='tp-alphaval'>") +
+            alpha + L"</span></label>";
+    html += std::wstring(L"<input type='range' id='tp-alpha' min='20' max='100' step='5' value='") +
+            alpha + L"'>";
+    html += std::wstring(L"<label><input type='checkbox' id='tp-pass'") +
+            (g_pass ? L" checked" : L"") + L"><span>Dejar pasar el mouse</span></label>";
     // Per window, like the corners: the same flag Ctrl+Alt+O flips.
     html += std::wstring(L"<label><input type='checkbox' data-on='O1' data-off='O0'") +
             (g_noHide ? L" checked" : L"") + L"><span>No ocultable</span></label>";
@@ -7347,6 +7503,8 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
   html += L"<div><span class='k'>Ctrl+Alt+W</span>ocultar una</div>";
   html += L"<div><span class='k'>Ctrl+Alt+O</span>no ocultable</div>";
   html += L"<div><span class='k'>Ctrl+Alt+C</span>gotero</div>";
+  html += L"<div><span class='k'>Ctrl+Alt+F</span>pasar el rat&oacute;n (switch)</div>";
+  html += L"<div><span class='k'>Ctrl+Alt++ / -</span>opacidad &plusmn;5</div>";
   html += L"<div><span class='k'>Ctrl+Alt+X</span>cerrar</div>";
   html += L"<div><span class='k'>Alt+arrastrar</span>mover</div>";
   return html;
@@ -7358,6 +7516,9 @@ std::wstring BuildPagePanelHtml(const std::wstring& which) {
 void ShowPagePanel(const wchar_t* which) {
   if (!g_webview) {
     return;
+  }
+  if (g_pass) {
+    SetPass(false);  // the sheet lives in the page: passing clicks through it could not be used
   }
   if (g_showingBar) {
     if (lstrcmpiW(which, L"settings") == 0) {
@@ -7398,6 +7559,13 @@ void ShowPagePanel(const wchar_t* which) {
       L"var cr=d.querySelector('#tp-corner');"
       L"if(cr){cr.oninput=function(){post('R'+cr.value);"
       L"var v=document.getElementById('tp-cornerval');if(v){v.textContent=cr.value;}};}"
+      // Ghost travels on every step, like the corners, and turning the pass on closes the sheet: it
+      // lives in the page, and with clicks passing through its next press would go to the app behind.
+      L"var al=d.querySelector('#tp-alpha');"
+      L"if(al){al.oninput=function(){post('A'+al.value);"
+      L"var v=document.getElementById('tp-alphaval');if(v){v.textContent=al.value;}};}"
+      L"var ps=d.querySelector('#tp-pass');"
+      L"if(ps){ps.onchange=function(){post(ps.checked?'E1':'E0');if(ps.checked){close();}};}"
       // The container row: the bar's rule, typed in place, no dialog, and a page that changes
       // container is reloaded by the host -- this panel goes away with it.
       L"var cs=d.querySelector('#tp-container'),cn=d.querySelector('#tp-containernew');"
@@ -7615,6 +7783,53 @@ void SetPinned(bool on) {
 // Ctrl+Alt+O and the Opciones row. Nothing to re-apply: the flag is read where hiding is decided.
 void SetNoHide(bool on) {
   g_noHide = on;
+}
+// The alpha lives on the composition root, so the page's colour filter -- which sets alpha 0 on the
+// picked pixels -- is multiplied, not replaced: a keyed window keeps its holes and the rest fades.
+void ApplyWindowAlpha(int alpha) {
+  if (!g_wincomp.root) {
+    return;
+  }
+  g_wincomp.root.Opacity(alpha / 100.0f);
+}
+
+void SetAlpha(int alpha) {
+  if (alpha < 20) {
+    alpha = 20;
+  }
+  if (alpha > 100) {
+    alpha = 100;
+  }
+  if (g_alpha == alpha) {
+    return;
+  }
+  g_alpha = alpha;
+  if (!g_picking) {
+    ApplyWindowAlpha(g_alpha);  // the pipette reads the page, not the fade
+  }
+}
+
+// The mouse goes through to whatever is behind. The resize band is its own window, so it goes with
+// the pass; the strip is the window's own control and stays usable.
+void SetPass(bool on) {
+  if (g_pass == on || !g_window) {
+    return;
+  }
+  g_pass = on;
+  LONG_PTR style = GetWindowLongPtrW(g_window, GWL_EXSTYLE);
+  // The layered bit is what makes a top-level window transparent to the mouse; the transparent bit
+  // alone is a painting-order hint, and returning HTTRANSPARENT from WM_NCHITTEST only crosses
+  // windows of the same thread. The alpha stays 255: it is the hit test that should be invisible,
+  // not the content (the fade lives on the composition root).
+  style = on ? (style | WS_EX_TRANSPARENT | WS_EX_LAYERED)
+             : (style & ~(WS_EX_TRANSPARENT | WS_EX_LAYERED));
+  SetWindowLongPtrW(g_window, GWL_EXSTYLE, style);
+  if (on) {
+    SetLayeredWindowAttributes(g_window, 0, 255, LWA_ALPHA);
+  }
+  SetWindowPos(g_window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  UpdateHaloOverlay();
 }
 // The window moved, resized or came forward: the strip is nailed to its top edge.
 void RepositionStripIfShown() {
@@ -7932,6 +8147,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
       rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
     } else if (option == L"--nohide") {
       g_noHide = true;  // a duplicate of a window that may not be hidden
+    } else if (option == L"--alpha") {
+      const long value = std::wcstol(rest.c_str(), nullptr, 10);
+      g_alpha = (int)(value < 20 ? 20 : (value > 100 ? 100 : value));
+      const size_t end = rest.find(L' ');
+      rest = end == std::wstring::npos ? std::wstring() : Trim(rest.substr(end + 1));
+    } else if (option == L"--pass") {
+      g_pass = true;  // a duplicate of a window that was passing clicks through
     } else if (option == L"--peek") {
       g_peek = true;  // a temporary window: it closes when it loses focus
     } else if (option == L"--flip-h") {
@@ -7995,6 +8217,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
         g_flipV = (state.flip & 2) != 0;
         if (state.noHide >= 0) {
           g_noHide = state.noHide != 0;  // ... and its answer to hiding
+        }
+        if (state.alpha >= 0) {
+          g_alpha = state.alpha;  // ... and the fade it carries
+        }
+        if (state.pass >= 0) {
+          g_pass = state.pass != 0;  // ... and whether its mouse passed through
         }
         if (state.keyRange >= 0) {
           UseStateKeyRange(state.keyRange);  // the snapshot's margin, not the app's
@@ -8073,13 +8301,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   // A .to can open unpinned: then the window is born as a normal window, with its taskbar button.
   const bool toolWindow = (g_pinned && g_trayOnly) || g_peek;
   const DWORD exStyle = (g_pinned ? WS_EX_TOPMOST : WS_EX_APPWINDOW) |
-                        (toolWindow ? WS_EX_TOOLWINDOW : 0) | WS_EX_NOREDIRECTIONBITMAP;
+                        (toolWindow ? WS_EX_TOOLWINDOW : 0) | WS_EX_NOREDIRECTIONBITMAP |
+                        (g_pass ? (WS_EX_TRANSPARENT | WS_EX_LAYERED) : 0);
   g_window = CreateWindowExW(
       exStyle, kWindowClass, kTitle, WS_POPUP,
       x, y, width, height,
       nullptr, nullptr, instance, nullptr);
   if (!g_window) {
     return 1;
+  }
+  if (g_pass) {
+    SetLayeredWindowAttributes(g_window, 0, 255, LWA_ALPHA);
   }
   // The OLE drop target is the host's, because the engine has no window of its own here.
   g_dropTarget.Attach(new DropTarget(g_window));

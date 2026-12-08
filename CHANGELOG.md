@@ -1,5 +1,27 @@
 # Novedades
 
+## 1.1.38 - 2026-12-05
+
+- **`Ctrl+Alt+F` ahora es un switch** del paso del ratón: enciende y apaga. **`Ctrl+Alt++` y
+  `Ctrl+Alt+-`** suben y bajan la opacidad de 5 en 5 (20–100 %). Los dos actúan sobre la ventana que
+  apunta el puntero, o sobre la que está en uso si el puntero no está sobre ninguna.
+- Encender el paso con el panel de opciones abierto cierra el panel: con los clics pasando por detrás
+  no se podría usar.
+- La versión sube a **1.1.38**.
+
+## 1.1.37 - 2026-12-05
+
+- **Opacidad global y paso del ratón, por ventana y con el gotero intacto.** El slider **Opacidad**
+  (20–100 %) del panel de la página baja toda la ventana; los colores que el gotero ya dejó
+  transparentes siguen invisibles y el resto se vuelve translúcido, porque el filtro de la página y la
+  opacidad de la ventana se multiplican, no se pisan.
+- **Dejar pasar el mouse**: los clics van a la app de atrás. Se sale con **Alt+clic** sobre la ventana
+  o **Ctrl+Alt+F**; la opacidad se queda como estaba.
+- Mientras el gotero está armado la ventana se muestra al 100 % para que el color escogido sea el de
+  la página; al terminar vuelve a su opacidad.
+- Las dos cosas viajan en el `.to` (`Alpha` y `Pass`) y las heredan los duplicados (Ctrl+Alt+D y
+  Ctrl+clic); un peek nace normal. La versión sube a **1.1.37**.
+
 ## 1.1.36 - 2026-12-05
 
 - **Se intercambiaron `Ctrl+Alt+A` y `Ctrl+Alt+C`.** `Ctrl+Alt+A` ahora oculta todas las ventanas (de
