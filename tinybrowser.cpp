@@ -1066,13 +1066,14 @@ void SaveShortcut(int number);  // Ctrl+Alt+Shift+0..9: the same photograph, to 
 void SaveStartup();             // the panel: keep this window (or its group) for the login
 void OpenStartupFolder();       // ... and show the folder that holds those snapshots
 
-// Windows ships no eyedropper cursor, and a crosshair does not say "pick a colour". The pipette is
-// drawn here: a shaft with a round bulb at the end, black over a white halo so it reads on any
-// background, and nothing anywhere else (fully transparent pixels). The tip has to sit on (0,0):
-// a cursor built with CreateIconIndirect always has that hotspot, so a tip drawn anywhere else makes
-// the pixel that gets picked land far from the pixel the user is aiming at.
+// Windows ships no eyedropper cursor, and a crosshair does not say "pick a colour". This one is
+// pixel art in the Graphen style: a black dropper with a one-pixel white outline, no antialiasing,
+// a rubber bulb, a wide collar, a tapered glass tube and a short mouthpiece. The picked colour is
+// the liquid inside the tube; the tip pixel is the hotspot and stays clear so the pointer rests on
+// the colour it is reading.
 HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
-  const int size = 32;
+  const int size = 32;  // Graphen cursors are a strict 32x32 grid; the pixels are not upscaled.
+
   BITMAPV5HEADER header = {};
   header.bV5Size = sizeof(header);
   header.bV5Width = size;
@@ -1094,60 +1095,114 @@ HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
   }
   HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);  // all zero: use the colour bitmap
 
-  // The pipette: tip at (0,0), shaft to (12,12), bulb at (17,17).
-  const int shaftX0 = 0, shaftY0 = 0, shaftX1 = 12, shaftY1 = 12;
-  const int bulbX = 17, bulbY = 17;
-  const double shaftDx = (double)(shaftX1 - shaftX0);
-  const double shaftDy = (double)(shaftY1 - shaftY0);
-  const double shaftLen = shaftDx * shaftDx + shaftDy * shaftDy;
-  auto distanceToShaft = [&](int x, int y) {
-    const double t = ((x - shaftX0) * shaftDx + (y - shaftY0) * shaftDy) / shaftLen;
-    const double clamped = t < 0 ? 0 : (t > 1 ? 1 : t);
-    const double px = shaftX0 + clamped * shaftDx;
-    const double py = shaftY0 + clamped * shaftDy;
-    const double dx = x - px;
-    const double dy = y - py;
-    return dx * dx + dy * dy;
+  // The dropper sits on a 45-degree diagonal: a is the distance from the point, b crosses the body.
+  const double tipX = 5.5;
+  const double tipY = 28.5;
+  const double axisX = 0.70710678;
+  const double axisY = -0.70710678;
+  auto capsule = [](double a, double b, double a0, double a1, double r0, double r1) {
+    const double t = a <= a0 ? 0.0 : (a >= a1 ? 1.0 : (a - a0) / (a1 - a0));
+    const double centre = a0 + (a1 - a0) * t;
+    const double radius = r0 + (r1 - r0) * t;
+    return std::hypot(a - centre, b) - radius;
   };
-  auto distanceToBulb = [&](int x, int y) {
-    const double dx = x - bulbX;
-    const double dy = y - bulbY;
-    return dx * dx + dy * dy;
+  auto roundedBox = [](double a, double b, double ca, double ha, double hb, double r) {
+    const double qa = std::abs(a - ca) - (ha - r);
+    const double qb = std::abs(b) - (hb - r);
+    return std::hypot(std::max(qa, 0.0), std::max(qb, 0.0)) + std::min(std::max(qa, qb), 0.0) - r;
   };
 
+  const DWORD white = 0xFFFFFFFF;
+  const DWORD black = 0xFF000000;
+  // An empty dropper holds amber; once the pointer moves it is the colour under the point.
+  const DWORD liquid =
+      hasPreview ? (0xFF000000 | ((DWORD)GetRValue(preview) << 16) |
+                    ((DWORD)GetGValue(preview) << 8) | (DWORD)GetBValue(preview))
+                 : 0xFFCA9444;
+
+  bool silhouette[32 * 32] = {};
+  bool inner[32 * 32] = {};
+  double along[32 * 32] = {};
+  for (int y = 0; y < size; ++y) {
+    for (int x = 0; x < size; ++x) {
+      const double dx = (x + 0.5) - tipX;
+      const double dy = (y + 0.5) - tipY;
+      const double a = dx * axisX + dy * axisY;
+      const double b = dx * -axisY + dy * axisX;
+      const int at = y * size + x;
+      along[at] = a;
+      silhouette[at] = capsule(a, b, 0.0, 3.0, 1.0, 1.0) <= 0.0 ||
+                       capsule(a, b, 2.5, 14.5, 1.3, 1.9) <= 0.0 ||
+                       roundedBox(a, b, 15.5, 1.25, 4.5, 1.0) <= 0.0 ||
+                       std::max(capsule(a, b, 16.5, 23.5, 3.2, 3.2), 16.5 - a) <= 0.0;
+      inner[at] = capsule(a, b, 1.0, 13.5, 0.5, 1.2) <= 0.0 && a < 14.0;
+    }
+  }
+
   DWORD* buffer = (DWORD*)pixels;
-  // Two passes: the white halo first, the black body on top of it.
-  for (int pass = 0; pass < 2; ++pass) {
-    const double shaftRadius = pass == 0 ? 4.0 : 2.0;
-    const double bulbRadius = pass == 0 ? 9.5 : 6.5;
-    const DWORD paint = pass == 0 ? 0xFFFFFFFF : 0xFF000000;
-    for (int y = 0; y < size; ++y) {
-      for (int x = 0; x < size; ++x) {
-        if (x == 0 && y == 0) {
-          continue;  // never paint the pixel that is being read
+  for (int i = 0; i < size * size; ++i) {
+    buffer[i] = 0;
+  }
+  for (int y = 0; y < size; ++y) {
+    for (int x = 0; x < size; ++x) {
+      const int at = y * size + x;
+      if (inner[at] && along[at] <= 9.0) {
+        // The meniscus is one white pixel wide, like the internal lines of the reference set.
+        buffer[at] = std::abs(along[at] - 9.0) < 0.45 ? white : liquid;
+      } else if (silhouette[at] && !inner[at]) {
+        buffer[at] = (std::abs(along[at] - 16.6) < 0.45 || std::abs(along[at] - 14.4) < 0.45)
+                         ? white
+                         : black;
+      } else {
+        bool outline = false;
+        for (int oy = -1; oy <= 1 && !outline; ++oy) {
+          for (int ox = -1; ox <= 1 && !outline; ++ox) {
+            if (ox == 0 && oy == 0) {
+              continue;
+            }
+            const int nx = x + ox;
+            const int ny = y + oy;
+            if (nx >= 0 && nx < size && ny >= 0 && ny < size && silhouette[ny * size + nx]) {
+              outline = true;
+            }
+          }
         }
-        if (distanceToShaft(x, y) <= shaftRadius * shaftRadius ||
-            distanceToBulb(x, y) <= bulbRadius * bulbRadius) {
-          buffer[y * size + x] = paint;
-        }
+        buffer[at] = outline ? white : 0;
       }
     }
   }
-  // The bulb shows the colour that is about to go: what the tip is pointing at.
-  if (hasPreview) {
-    const DWORD shown = 0xFF000000 | ((DWORD)GetRValue(preview) << 16) |
-                        ((DWORD)GetGValue(preview) << 8) | GetBValue(preview);
-    for (int y = 0; y < size; ++y) {
-      for (int x = 0; x < size; ++x) {
-        if (distanceToBulb(x, y) <= 4.0 * 4.0) {
-          buffer[y * size + x] = shown;
-        }
-      }
+
+  // Hand-refined pixels from the pixel editor. They run after the generated art and only these
+  // pixels change; the rest of the sprite is untouched.
+  struct Refinement {
+    unsigned char x, y;
+    char code;  // T transparent, W white, B black, L the live liquid
+  };
+  static const Refinement kRefinements[] = {
+      {11, 21, 'L'}, {12, 22, 'L'}, {6, 23, 'W'}, {5, 24, 'W'},
+      {7, 24, 'B'},  {6, 25, 'B'},  {7, 25, 'L'}, {8, 26, 'L'},
+      {9, 26, 'B'},  {8, 27, 'B'},  {10, 27, 'W'}, {9, 28, 'W'},
+  };
+  for (const Refinement& r : kRefinements) {
+    DWORD refined = 0;
+    if (r.code == 'L') {
+      refined = liquid;
+    } else if (r.code == 'W') {
+      refined = white;
+    } else if (r.code == 'B') {
+      refined = black;
     }
+    buffer[r.y * size + r.x] = refined;
   }
+
+  const int hotX = 5;
+  const int hotY = 28;
+  buffer[hotY * size + hotX] = 0;  // the pixel under the pointer stays clear
 
   ICONINFO info = {};
   info.fIcon = FALSE;
+  info.xHotspot = hotX;
+  info.yHotspot = hotY;
   info.hbmMask = mask;
   info.hbmColor = colour;
   HCURSOR cursor = (HCURSOR)CreateIconIndirect(&info);
