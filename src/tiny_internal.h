@@ -4,6 +4,7 @@
 // and talks to the host through chrome.webview.postMessage using one-letter commands,
 // so there is no local server, no temporary files and no scripting layer. WebView2
 // requires every engine call on the UI thread; this file never touches it elsewhere.
+#pragma once
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -54,7 +55,6 @@ using Microsoft::WRL::ComPtr;
 namespace wuc = winrt::Windows::UI::Composition;
 namespace abi = ABI::Windows::UI::Composition;
 
-namespace {
 
 constexpr int  kWidth = 160;      // page size: what a loaded page needs to be readable
 constexpr int  kHeight = 90;
@@ -169,87 +169,87 @@ constexpr wchar_t kSearchPrefix[] = L"https://www.google.com/search?q=";
 constexpr wchar_t kRuntimeUrl[] = L"https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 constexpr wchar_t kBootstrapperName[] = L"MicrosoftEdgeWebview2Setup.exe";
 
-HWND g_window = nullptr;
+extern HWND g_window;
 // The halo's own window: an invisible surface that covers the outside band and answers the cursor.
 // It is owned by g_window, so it follows the window's z-order and goes away with it.
-HWND g_haloWindow = nullptr;
+extern HWND g_haloWindow;
 extern HWND g_stripWindow;  // the floating strip is this window's own surface, declared for the hooks
-bool g_picking = false;       // eyedropper armed, waiting for the click
+extern bool g_picking;
 // The colours this window is keying, in the order they were picked. An empty list is the plain
 // window; picking a colour that is already here takes it out, so one can go without clearing the rest.
-std::vector<COLORREF> g_keyColours;
+extern std::vector<COLORREF> g_keyColours;
 // The page and zoom the next engine has to reopen with: another container closes and creates the
 // engine, and the window keeps its size and its zoom.
-std::wstring g_pendingTarget;  // lo que hay que cargar al recrear el motor
-bool g_pendingSet = false;     // ... y si hay algo pendiente (la barra es un pendiente vacio)
-double g_restoreZoom = 1.0;    // ... y el zoom que tenia la pagina
+extern std::wstring g_pendingTarget;
+extern bool g_pendingSet;
+extern double g_restoreZoom;
 // Each colour costs a handful of filter primitives and the script travels to the page as one string:
 // past this many the filter stops being cheap, and a page never needs more.
 constexpr size_t kKeyColourMax = 12;
-HCURSOR g_pickCursor = nullptr;
-COLORREF g_pickPreview = CLR_INVALID;  // colour shown in the pipette's bulb
-POINT g_pickAt = {};          // where the eyedropper was clicked
-bool g_blockOverlap = false;  // option: a window never ends up on top of another one
-bool g_pushOthers = false;    // option: the window being dragged moves its neighbours aside
+extern HCURSOR g_pickCursor;
+extern COLORREF g_pickPreview;
+extern POINT g_pickAt;
+extern bool g_blockOverlap;
+extern bool g_pushOthers;
 // Option: the window lives in the notification area instead of the taskbar. One icon answers for the
 // whole app -- the copy that owns Ctrl+Alt+A holds it -- because the taskbar grouped the copies into
 // a single button and one icon per window would be worse than the button it replaces.
-bool g_trayOnly = true;
+extern bool g_trayOnly;
 // Per window, and on by default: pinned means it stays over every other window, which is what tiny
 // has always done. Unpinned it behaves like any window -- it can be covered. It is not an app option:
 // each window has its own answer, and a .to carries it.
-bool g_pinned = true;
+extern bool g_pinned;
 // Per window, like the pin: 0 leaves the rectangle, 1 to 256 is the corner size in layout pixels
 // (clamped to half the shorter side), and nothing here depends on the window's size. It is not an
 // app option and nothing is written to the options file; a .to carries it.
-int g_cornerRadius = 0;
+extern int g_cornerRadius;
 // Per window, like the pin and the corners: a window that no chord may hide. It is not an app option
 // and nothing is written to the options file; a .to carries it, and Ctrl+Alt+O flips it.
-bool g_noHide = false;
+extern bool g_noHide;
 // Per window, like the pin: how opaque the whole composition tree is (20-100), and whether the mouse
 // passes through to whatever is behind. Neither is an app option and neither touches the page's
 // colour filter, which is what lets a keyed window still change its opacity; a .to carries both.
-int g_alpha = 100;
-bool g_pass = false;
+extern int g_alpha;
+extern bool g_pass;
 // A peek is a window born to be dismissed: it closes when it loses focus unless the user keeps it
 // with the page's Quedar button. It is not an app option; --peek is how a window is born that way.
-bool g_peek = false;
+extern bool g_peek;
 // A peek only closes after it has really held the foreground once: the inactive message that
 // arriving on screen produces is not the user walking away.
-bool g_peekWasActive = false;
+extern bool g_peekWasActive;
 // Option: the floating strip stays where it is after one of its buttons is pressed. On by default;
 // with it off the strip goes away on every press, as it did first.
-bool g_stripStays = true;
+extern bool g_stripStays;
 // Option: the strip's X closes the window instead of only the strip. The start window's X always
 // closes that window: it has no page underneath and is the bar itself.
-bool g_stripCloseWindow = false;
-bool g_trayIconAdded = false;  // this copy is the one holding the icon
-HICON g_trayIcon = nullptr;    // the small icon the notification area shows
-UINT g_taskbarCreated = 0;     // "TaskbarCreated": explorer restarted and wants the icon back
-bool g_heldTrayIcon = false;   // this copy held the icon when it was closed
+extern bool g_stripCloseWindow;
+extern bool g_trayIconAdded;
+extern HICON g_trayIcon;
+extern UINT g_taskbarCreated;
+extern bool g_heldTrayIcon;
 // How far around the picked colour the key still reaches, in 8-bit levels per channel. 0 keys only
 // the exact value; the eyedropper reads a screen pixel that may differ by a level or two from what
 // the page painted, so some margin is what makes it usable at all.
-int g_keyRange = 5;
+extern int g_keyRange;
 constexpr int kKeyRangeMax = 40;
 // The margin a .to brought with it belongs to that snapshot, not to the app: it stays in this window
 // and never reaches the options file the other copies read. Moving the slider is what makes the
 // margin the shared one again.
-bool g_keyRangeLocal = false;
-HHOOK g_keyboardHook = nullptr;
-HHOOK g_mouseHook = nullptr;
+extern bool g_keyRangeLocal;
+extern HHOOK g_keyboardHook;
+extern HHOOK g_mouseHook;
 // The bar is topmost too, and the window being activated sits at the top of that band: a click
 // on the bar brings it over this window, and this hook is what puts the window back on top.
-HWINEVENTHOOK g_foregroundHook = nullptr;
-HWINEVENTHOOK g_minimizeHook = nullptr;
-int g_topmostRetries = 0;  // how many more passes KeepOverBar still owes
+extern HWINEVENTHOOK g_foregroundHook;
+extern HWINEVENTHOOK g_minimizeHook;
+extern int g_topmostRetries;
 // Composition hosting: the engine draws into this visual tree instead of a child HWND.
 // It is the only mode where a page can have per-pixel alpha, which is what lets a colour be made
 // transparent to the desktop. The price is that pointer input has to be forwarded by hand.
 // The tree is the modern compositor (Windows.UI.Composition), not DirectComposition: only a
 // CompositionGeometricClip can carry the superellipse, and its clip lives in the compositor, so the
 // page's zoom never changes the window's curvature. The floating strip keeps its own DComp tree.
-ComPtr<ICoreWebView2CompositionController> g_composition;
+extern ComPtr<ICoreWebView2CompositionController> g_composition;
 struct WinComposition {
   winrt::Windows::System::DispatcherQueueController dispatcher{nullptr};
   wuc::Compositor compositor{nullptr};
@@ -275,106 +275,221 @@ struct WinComposition {
   winrt::com_ptr<ID2D1Factory> d2dFactory;
   ComPtr<abi::Desktop::IDesktopWindowTarget> target;
 };
-WinComposition g_wincomp;
+extern WinComposition g_wincomp;
 // The last client rectangle handed to the engine. Re-sending it on every show made showing ten
 // windows crawl: each put_Bounds re-lays out the page under the composition tree. Only a real size
 // change (WM_SIZE) or a new engine needs it.
-RECT g_engineBounds = {};
-bool g_engineBoundsValid = false;
+extern RECT g_engineBounds;
+extern bool g_engineBoundsValid;
 // The screen origin last sent to the engine for its own popups (the link status bubble, dropdowns):
 // composition hosting gives the engine no child window to read it from.
-POINT g_parentOrigin = {};
-bool g_parentOriginValid = false;
-HCURSOR g_pageCursor = nullptr;  // what the page wants under the pointer (links, text fields)
-ComPtr<ICoreWebView2Controller> g_controller;
-ComPtr<ICoreWebView2> g_webview;
+extern POINT g_parentOrigin;
+extern bool g_parentOriginValid;
+extern HCURSOR g_pageCursor;
+extern ComPtr<ICoreWebView2Controller> g_controller;
+extern ComPtr<ICoreWebView2> g_webview;
 // The block a window paints while its first page loads: it lives in the compositor tree, so it
 // covers the frame before the engine exists and steps aside when that page finishes.
-bool g_startSkeletonShown = false;
+extern bool g_startSkeletonShown;
 // One browser process serves both engines: the window's and the strip's. The environment is kept
 // from the first creation and reused, instead of starting a second one on the same profile.
-ComPtr<ICoreWebView2Environment> g_environment;
+extern ComPtr<ICoreWebView2Environment> g_environment;
 // The profile this window's engine runs in, empty for the Default one. A container is a profile
 // inside the same data folder -- cookies, storage, cache and history apart -- and not a second
 // browser process. The name is also the profile's folder, so it carries only what a file name takes:
 // see SanitiseContainerName.
-std::wstring g_container;
+extern std::wstring g_container;
 // Kept until the create call that asked for it has returned: the engine reads the options after the
 // handler ends, and the next engine replaces it.
-ComPtr<ICoreWebView2ControllerOptions> g_controllerOptions;
+extern ComPtr<ICoreWebView2ControllerOptions> g_controllerOptions;
 // Resizing and moving the window are driven from HERE, never from the page. The resize lives in a
 // narrow band OUTSIDE the visible shape, so the page keeps every click on its own edge and its
 // scrollbar; a low level mouse hook is what sees those points before the window underneath, and the
 // page is left with nothing to do about window geometry.
-std::wstring g_url;
+extern std::wstring g_url;
 // How many documents this window has really put on screen. The engine's own "can go back" is true as
 // soon as a page touches its history while it loads -- WhatsApp Web does -- and going back there is a
 // step into the same page, not to anywhere the user has been. From the second document on, going back
 // always means a page that was really there.
-int g_documents = 0;
-std::wstring g_startTarget;  // URL given on the command line, if any
-int g_slotIndex = 0;           // --slot N: which section of a composite .to this process shows
-RECT g_placedRect = {};        // --place x y width height, when a duplicate asks for its spot
-bool g_hasPlacedRect = false;
+extern int g_documents;
+extern std::wstring g_startTarget;
+extern int g_slotIndex;
+extern RECT g_placedRect;
+extern bool g_hasPlacedRect;
 // Ctrl+Alt+L: this window joins the group that Ctrl+Alt+G saves as one .to. The stamp is the link
 // time, so the slots come out in the order the user linked them; the group itself is not persisted.
-bool g_linked = false;
-ULONGLONG g_linkStamp = 0;
+extern bool g_linked;
+extern ULONGLONG g_linkStamp;
 // A save in progress asks every peer for its state; the answers land here, with the stamp that
 // orders them the way the windows were linked.
-std::vector<std::pair<ULONGLONG, std::wstring>> g_linkReplies;
-bool g_collectingLinks = false;
-wchar_t g_resizeEdge[3] = {};  // edges being dragged ("", "n", "se", ...), empty when idle
-POINT g_lastMove = {};         // pointer position of the previous step: a step is a step, so a
+extern std::vector<std::pair<ULONGLONG, std::wstring>> g_linkReplies;
+extern bool g_collectingLinks;
+extern wchar_t g_resizeEdge[3];
+extern POINT g_lastMove;
                                // window held back by a neighbour never stores up distance
-bool g_dragActive = false;     // a hook-driven drag is in progress
-bool g_dragMoves = false;      // ... and it moves the window instead of resizing it (Alt)
+extern bool g_dragActive;
+extern bool g_dragMoves;
 // A real Ctrl+click landed on this window, and the page has not answered yet. The engine turns that
 // gesture into NewWindowRequested; the flag is what tells a link the user asked for from a page
 // calling window.open on its own, and it is spent on the first answer.
-bool g_ctrlClickArmed = false;
-bool g_ctrlClickPeek = false;  // Ctrl without Shift: the link opens as a peek, not another window
-ULONGLONG g_ctrlClickTick = 0;
+extern bool g_ctrlClickArmed;
+extern bool g_ctrlClickPeek;
+extern ULONGLONG g_ctrlClickTick;
 constexpr ULONGLONG kCtrlClickWindow = 1500;  // milliseconds between the press and its answer
-bool g_showingBar = false;     // the document on screen is our own bar, not a page
-bool g_barReady = false;       // the bar document finished loading: refreshes can patch it in place
-bool g_setupPanel = false;     // one-shot: the next bar comes up with the setup panel open
-bool g_settingsPanel = false;  // ... and the same for the options panel, opened from the strip
-bool g_commandsPanel = false;  // ... and for the help panel, likewise
+extern bool g_showingBar;
+extern bool g_barReady;
+extern bool g_setupPanel;
+extern bool g_settingsPanel;
+extern bool g_commandsPanel;
 // Which panel is open OVER the page, if any: options, setup or commands. Empty when none. A panel
 // lives in the page itself, so opening one does not navigate, and closing it leaves the page exactly
 // as it was -- same scroll, same state, no reload.
-std::wstring g_pagePanel;
+extern std::wstring g_pagePanel;
 // Ctrl+Alt+W hid this copy, so the next press brings it back instead of hiding another one. Each
 // copy keeps its own answer and the chord owner asks for it; nothing is shared between processes.
-bool g_hiddenByW = false;
+extern bool g_hiddenByW;
 // This window is on its way out. From the press that closes it until the process ends nothing else is
 // obeyed: Close() pumps the message queue, so a command dispatched in the middle of the teardown would
 // re-enter a window that is being taken apart.
-bool g_closing = false;
-int g_fitPass = 0;     // measurements taken for the current page
-int g_widestSeen = 0;  // widest layout seen for the current page, in CSS pixels
-double g_bodyFont = 0.0;  // body font size of the page, in CSS pixels
+extern bool g_closing;
+extern int g_fitPass;
+extern int g_widestSeen;
+extern double g_bodyFont;
 // Zoom a .to brought in. While it is set the fit keeps its hands off the page: a window restored
 // from a snapshot has to keep the zoom it was saved with, not the one its width would imply.
-int g_stateZoom = 0;  // thousandths of the factor, 0 when the page is fitted as usual
+extern int g_stateZoom;
 // The zoom the corner takes its size from: the fit for a fitted page, the saved zoom for a .to and
 // 1.0 for the bar. Moving the zoom by hand does not touch it, which is what keeps the curvature a
 // property of the window instead of a property of whatever the page is doing.
-double g_cornerZoom = 1.0;
+extern double g_cornerZoom;
 // The render is mirrored on these axes; the input is mirrored in SendMouseTo, so the page behaves
 // exactly where it is seen. Both are per-window and travel in the .to.
-bool g_flipH = false;
-bool g_flipV = false;
+extern bool g_flipH;
+extern bool g_flipV;
 // Whether the visual currently carries a mirror. Touching TransformMatrix on the WebView2 root when
 // there is nothing to mirror stalls the UI thread, so an unflipped window never sets it.
-bool g_flipApplied = false;
+extern bool g_flipApplied;
 
 void ResetFit();  // defined next to the fit helpers below
 
 // Commands the bar page sends over chrome.webview.postMessage:
 // 'G'+url navigate, 'B' back, 'F' forward, 'R' reload, 'X' close, 'S' show the bar,
 // 'M'+dx+','+dy move the window by that many pixels (dragging).
+struct SetupInfo {
+  bool installed = false;
+  std::wstring action;  // the word on the button: install, update, reinstall or replace
+  std::wstring note;    // the versions behind that word
+};
+struct TinyState {
+  std::wstring url;
+  RECT rect = {};
+  bool hasRect = false;
+  std::vector<COLORREF> keyColours;
+  int keyRange = -1;  // -1: the file carries none, so the option stays as it is
+  int zoom = 0;       // thousandths of the factor, 0 when none was saved
+  int pinned = -1;    // 0 or 1; -1 when the file is older and says nothing, so it stays pinned
+  int radius = -1;    // 0-100; -1 when the file is older and says nothing, so the window stays square
+  // 0 or 1; -1 when the file is older and says nothing, so the window keeps whatever it answers.
+  int noHide = -1;
+  int alpha = -1;  // 20-100; -1 when the file is older and says nothing, so the fade stays as it is
+  int pass = -1;   // 0 or 1; -1 when the file is older, so the mouse stays as it is
+  int flip = 0;      // bits: 1 horizontal, 2 vertical; older files open unflipped
+  std::wstring container;  // empty in the Default profile, and in every file older than containers
+};
+struct Spot {
+  RECT rect;
+  int points;
+  long long distance;  // squared gap to the window being duplicated, 0 when touching it
+  long long balance;   // how far the group would be from a whole rectangle of windows
+  long long growth;    // how much area the group would gain
+  int side;            // 0 right, 1 down, 2 left, 3 up
+};
+struct EscapeChoice {
+  bool horizontal;
+  bool forward;  // right or down
+  int travel;
+};
+struct HotkeyChord {
+  UINT key;
+  UINT id;
+};
+enum TrayMenu : UINT {
+  kTrayMenuToggle = 1,
+  kTrayMenuNew = 2,
+  kTrayMenuQuit = 3,
+};
+
+constexpr int kCornerMax = 256;
+constexpr double kCornerExponent = 5.0;
+constexpr int kMaxInstances = 64;
+constexpr int kHotkeyCount = 13;
+constexpr int kHalo = 4;
+constexpr int kHaloInner = 1;
+constexpr int kCornerGrab = 30;
+constexpr double kAxisNormal = 0.4142135623730950;
+constexpr int kWindowMargin = 2;
+constexpr int kWindowGap = kWindowMargin * 2;
+constexpr int kFitPasses = 3;
+constexpr UINT kFitDelayFirst = 250;
+constexpr UINT kFitDelayNext = 1200;
+constexpr wchar_t kStateHeader[] = L"tiny";
+constexpr wchar_t kSlotSectionFormat[] = L"slot%d";
+constexpr int kMaxSlots = 16;
+constexpr wchar_t kStateFileExtension[] = L".to";
+constexpr wchar_t kStateProgId[] = L"TinyBrowser.to";
+constexpr wchar_t kLegacyStateProgId[] = L"tinybrowser.to";
+constexpr int kSides = 4;
+constexpr wchar_t kStripClass[] = L"TinyBrowserStrip";
+constexpr int kStripButton = 18;
+constexpr int kStripGapPx = 2;
+constexpr int kStripPadding = 3;
+constexpr int kStripBorder = 1;
+constexpr int kStripUrl = 94;
+constexpr int kStripHeight = kStripButton + 2 * kStripPadding + 2 * kStripBorder;
+constexpr int kStripGap = 4;   // air between the strip and the window it belongs to
+constexpr int kStripSide = 4;  // how much narrower than the window it is, at most, on each side
+constexpr UINT kHotkeyKeyS = L'S';
+constexpr UINT kHotkeyKeyX = L'X';
+constexpr UINT kHotkeyKeyD = L'D';
+constexpr UINT kHotkeyKeyZ = L'Z';
+constexpr UINT kHotkeyKeyC = L'C';
+constexpr UINT kHotkeyKeyA = L'A';
+constexpr UINT kHotkeyKeyG = L'G';
+constexpr UINT kHotkeyKeyW = L'W';
+constexpr UINT kHotkeyKeyO = L'O';
+constexpr UINT kHotkeyKeyH = L'H';
+constexpr UINT kHotkeyKeyV = L'V';
+constexpr UINT kHotkeyKeyL = L'L';
+constexpr UINT kHotkeyKeyF = L'F';
+constexpr HotkeyChord kHotkeys[] = {
+    {kHotkeyKeyS, kHotkeyBar},
+    {kHotkeyKeyX, kHotkeyQuit},
+    {kHotkeyKeyD, kHotkeyDuplicate},
+    {kHotkeyKeyZ, kHotkeyBack},
+    {kHotkeyKeyC, kHotkeyPick},
+    {kHotkeyKeyA, kHotkeyHide},
+    {kHotkeyKeyG, kHotkeyState},
+    {kHotkeyKeyW, kHotkeyOne},
+    {kHotkeyKeyO, kHotkeyNoHide},
+    {kHotkeyKeyH, kHotkeyFlipH},
+    {kHotkeyKeyV, kHotkeyFlipV},
+    {kHotkeyKeyL, kHotkeyLink},
+    {kHotkeyKeyF, kHotkeyPass},
+};
+
+extern HANDLE g_chordOwner;
+extern std::vector<HWND> g_instances;
+extern bool g_ctrlDown;
+extern bool g_altDown;
+extern bool g_shiftDown;
+extern bool g_hotkeyDown[kHotkeyCount];
+extern bool g_shortcutDown[10];
+extern std::wstring g_stateFolder;
+extern HWND g_stripWindow;
+
+// ---- function prototypes (one real TU per module) ----
+bool HideInstance(bool force = false);
+void SetPageZoomControl(bool enabled);
 constexpr wchar_t kBarTemplate[] = LR"HTML(<!doctype html>
 <html><head><meta charset="utf-8"><style>
   :root{color-scheme:dark}
@@ -715,4 +830,345 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
   document.addEventListener("DOMContentLoaded", cornerBackdrop);
 })();)JS";
 
+
+
+std::wstring Trim(const std::wstring& text);
+bool StartsWith(const std::wstring& text, const std::wstring& prefix);
+bool IsWebAddress(const wchar_t* text);
+std::wstring EncodeQuery(const std::wstring& text);
+std::wstring Normalize(const std::wstring& raw);
+std::wstring EscapeAttribute(const std::wstring& text);
+std::wstring UserDataFolder();
+void ReplaceToken(std::wstring* html, const wchar_t* token, const wchar_t* value);
+void ReplaceToken(std::wstring* html, const wchar_t* token, const std::wstring& value);
+int CornerRadiusPx();
+int VisibleCornerRadiusPx();
+void ApplyPageCorner();
+void UpdateBarScript(bool openSetup, bool openSettings, bool openCommands);
+void ShowBar();
+void Navigate(const std::wstring& target);
+void RunInPage(const wchar_t* script);
+void StepHistory(bool forward);
+HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview);
+COLORREF ScreenPixel(POINT point);
+void RefreshPickPreview(POINT point);
+void SetEngineBackground(bool transparent);
+std::wstring BuildColourKeyScript();
+void RunColourKey();
+void ClearColourKey();
+void ApplyColourKey(COLORREF colour);
+void StopPicking();
+void TogglePicking();
+void ShowInstance(bool focus);
+void BeginClose();
+void HandleHotkey(UINT id, LPARAM data);
+bool WeOwnTheChord();
+void CollectInstances();
+bool InstanceMayHide(HWND peer);
+bool AnyHideableInstanceVisible();
+void ToggleAllInstances();
+void ToggleOneInstance();
+void SettingsPath(wchar_t* path);
+void LoadSettings();
+void SaveSettings();
+std::wstring SanitiseContainerName(const std::wstring& text);
+bool SameContainer(const std::wstring& left, const std::wstring& right);
+std::wstring ContainersPath();
+std::wstring ShortcutPath(int number, bool createFolder);
+std::wstring StartupFolder(bool createFolder);
+void AddContainersOnDisk(std::vector<std::wstring>* names);
+void CreateContainersFile(const std::wstring& path);
+void MigrateContainersOnce();
+std::vector<std::wstring> ReadContainers();
+void RememberContainer(const std::wstring& name);
+COLORREF ContainerColour(const std::wstring& name);
+std::wstring ContainerOptions();
+std::wstring ContainerBrand();
+void ShareSettings();
+void SetBlockOverlap(bool on);
+void SetPushOthers(bool on);
+void SetStripStays(bool on);
+void SetStripCloseWindow(bool on);
+void SetKeyRange(int value);
+void UseStateKeyRange(int value);
+void FillTrayTip(wchar_t* tip, size_t length);
+void UpdateTrayTip();
+void RefreshTrayCountEverywhere();
+void AddTrayIcon();
+bool RemoveTrayIcon();
+void LaunchNewWindow();
+std::wstring ClipboardText();
+void LaunchPeek(const std::wstring& text);
+void LaunchStateSlot(const std::wstring& path, int slot);
+void CloseEveryInstance();
+void ShowTrayMenu();
+void OnTrayMessage(LPARAM lparam);
+void ApplyTrayMode();
+void SetTrayOnly(bool on);
+void SeedHotkeyState();
+bool HotkeyChordPressed(UINT key);
+bool HotkeysApplyHere();
+bool BarIsAbove();
+void KeepOverBar();
+bool BringsTheBarForward(const wchar_t* name);
+void CALLBACK OnForegroundChanged(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD);
+void CALLBACK OnMinimizeStart(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD);
+LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam);
+bool CornerCentre(int x, int y, int width, int height, int radius, int* centreX, int* centreY);
+HWND TopWindowAt(POINT point);
+bool InsideWindow(POINT point);
+double CornerDistance(int x, int y, int centreX, int centreY, int radius, bool* inside);
+int CornerNormalEdges(int dx, int dy, int radius);
+int CornerStraightEdges(int x, int y, int width, int height);
+int StraightCornerSide(int x, int y, int width, int height, bool vertical);
+int HaloEdgesAt(POINT point);
+bool WindowIsAbove(HWND a, HWND b);
+int RectDistance(HWND window, POINT point);
+bool HaloOwnedHere(POINT point);
+void EdgeChars(int edges);
+int ScaleForDpi(int value, UINT dpi);
+int UnscaleForDpi(int value, UINT dpi);
+UINT WindowDpi(HWND window);
+void DesktopBounds(RECT* desktop);
+bool Overlaps(const RECT& a, const RECT& b);
+bool SameRect(const RECT& a, const RECT& b);
+bool InsideDesktop(const RECT& rect);
+void SnapshotNeighbours();
+RECT ConstrainMove(const RECT& from, const RECT& to);
+RECT ConstrainResize(const RECT& from, const RECT& to);
+EscapeChoice ChooseEscape(const RECT& rect, const RECT& mover, int forcedAxis);
+RECT AfterEscape(const RECT& rect, const EscapeChoice& escape);
+bool PushNeighbours(const RECT& target);
+RECT StepMove(const RECT& from, const RECT& to);
+RECT StepResize(const RECT& from, const RECT& to);
+void ClampToDesktop(int* left, int* top, int* right, int* bottom);
+void ResizeTo(POINT point);
+void MoveTo(POINT point);
+LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam);
+void MoveBy(long dx, long dy);
+void RefreshPanelOrBar(const wchar_t* which);
+void OnBarCommand(const std::wstring& message);
+void ApplyFitZoom();
+void FitPageWidth();
+void SetHaloCursor(int edges);
+std::vector<POINT> VisibleShapePoints(int left, int top, int width, int height, int radius);
+std::vector<POINT> OffsetShape(const std::vector<POINT>& points, int offset);
+LRESULT CALLBACK HaloProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+void UpdateHaloOverlay();
+void ResetFit();
+void StartFit();
+void OnFitTimer();
+void DefaultPlacement(int width, int height, int* x, int* y);
+void ResizeIfCanonical(int layoutWidth, int layoutHeight);
+void FitAndPlace();
+bool IsStatePath(const std::wstring& text);
+RECT KeepOnDesktop(const RECT& wanted);
+void ParseColourList(const wchar_t* text, std::vector<COLORREF>* colours);
+bool ReadStateSection(const std::wstring& path, const wchar_t* section, TinyState* state);
+bool ReadStates(const std::wstring& path, std::vector<TinyState>* states);
+std::wstring StateFields(const TinyState& state);
+bool WriteStateBodies(const std::wstring& path, const std::vector<std::wstring>& bodies);
+bool WriteState(const std::wstring& path, const TinyState& state);
+void RememberStateFolder(const std::wstring& path);
+std::wstring NameFromUrl(const std::wstring& url);
+bool AskStateToSave(wchar_t* path, DWORD size, const std::wstring& suggested, const std::wstring& folder);
+bool AskStateToOpen(wchar_t* path, DWORD size, const std::wstring& folder);
+std::wstring CurrentExe();
+std::wstring InstallFolder();
+std::wstring InstalledExe();
+bool FileExists(const std::wstring& path);
+bool IsInstalled();
+void OpenShortcut(int number);
+std::wstring AssociationExe();
+bool FileVersionOf(const std::wstring& path, DWORDLONG* packed, std::wstring* text);
+DWORDLONG CurrentVersionPacked();
+SetupInfo DescribeSetup();
+std::wstring DesktopShortcutPath();
+bool SamePath(const std::wstring& left, const std::wstring& right);
+bool ReadUserPath(std::wstring* value, DWORD* type);
+bool WriteUserPath(const std::wstring& value, DWORD type);
+std::wstring RebuildPath(const std::wstring& path, const std::wstring& entry, bool add);
+bool SetPathEntry(const std::wstring& entry, bool add);
+bool CreateDesktopShortcut();
+void RemoveDesktopShortcut();
+bool ParkCopy(const std::wstring& path);
+bool CopyIntoInstallFolder(DWORD* error);
+bool IsPristineWindow(HWND window);
+HWND PristineWindow();
+LRESULT CALLBACK ListenerProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+void OpenStartupStates();
+int RunListener(bool openStartup);
+void WriteListenerRunValue(bool present);
+void LaunchListener();
+void StopListener();
+void DoInstall();
+void DoUninstall();
+int UninstallFromCommandLine();
+bool IsOurProgId(const wchar_t* owner);
+void RemoveAssociation();
+bool ExtensionIsFree(HKEY root, const wchar_t* subkey);
+void SetKeyDefault(HKEY root, const std::wstring& subkey, const std::wstring& value);
+bool KeyDefaultIs(HKEY root, const std::wstring& subkey, const std::wstring& value);
+void SetKeyString(HKEY root, const std::wstring& subkey, const wchar_t* name, const std::wstring& value);
+void SetKeyDword(HKEY root, const std::wstring& subkey, const wchar_t* name, DWORD value);
+bool UninstallEntryIsCurrent();
+void WriteUninstallEntry();
+void RemoveUninstallEntry();
+bool EnsureAssociation();
+void ApplyState(const TinyState& state);
+bool BuildState(TinyState* state);
+bool CollectLinkedStates(std::vector<std::wstring>* bodies);
+void SaveState();
+void SaveShortcut(int number);
+void SaveStartup();
+void OpenStartupFolder();
+void StateChord();
+long long Area(const RECT& rect);
+RECT MonitorAreaNear(const POINT& point);
+long long GapTo(const RECT& a, const RECT& b);
+bool PreferSpot(const Spot& a, const Spot& b);
+bool FindDuplicateSpot(RECT* spot, int gap);
+void OpenNewInstance(const std::wstring& url, bool carryKey, bool peek = false);
+void DuplicateInNewInstance();
+void ReportMissingRuntime();
+void ReportFailure(const wchar_t* what, HRESULT result);
+bool CreateD3DDevice(ComPtr<ID3D11Device>* device);
+bool BuildCompositionTree(HWND window, ICoreWebView2CompositionController* composition, ComPtr<IDCompositionDevice>* device, ComPtr<IDCompositionTarget>* target, ComPtr<IDCompositionVisual>* visual);
+void WindowOutlinePoints(std::vector<D2D1_POINT_2F>* points, float width, float height, float radius);
+void AddWindowFigure(ID2D1GeometrySink* sink, const std::vector<D2D1_POINT_2F>& points);
+void BuildWindowClipFigure(ID2D1GeometrySink* sink, float width, float height, float radius);
+void AddSkeletonRect(ID2D1GeometrySink* sink, float width, float height, float radius);
+void AddSkeletonCircle(ID2D1GeometrySink* sink, float centreX, float centreY, float radius, bool clockwise);
+winrt::com_ptr<ID2D1Geometry> BuildSkeletonClip(float width, float height, float corner, float outer, float inner);
+winrt::com_ptr<ID2D1Geometry> BuildLinkRing(float width, float height, float radius, float thickness);
+void LayoutStartSkeleton(float width, float height);
+void UpdateWindowClip();
+void UpdateLinkRing();
+void ToggleLinked();
+void ApplyFlip();
+bool CreateCompositionTree();
+bool StartComposition();
+void ShowStartSkeleton();
+void HideStartSkeleton();
+void AttachWebView();
+void CreateWebView();
+void TeardownEngine();
+void SwitchContainer(const std::wstring& name);
+void SendMouseTo(ICoreWebView2CompositionController* composition, HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+void ForwardMouse(UINT message, WPARAM wparam, LPARAM lparam);
+LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+void RefreshStripAddress();
+void RefreshStripHistory();
+void RefreshStripPin();
+std::wstring BuildStripHtml();
+std::wstring JsString(const std::wstring& text);
+std::wstring BuildPagePanelHtml(const std::wstring& which);
+void ShowPagePanel(const wchar_t* which);
+void OnStripCommand(const std::wstring& message);
+int StripWidthFor(HWND owner, bool* withUrl);
+void ApplyStripField(bool visible);
+void PlaceStrip();
+void HideStrip();
+void ApplyPinned();
+void SetPinned(bool on);
+void SetNoHide(bool on);
+void NotifyParentOrigin();
+void ApplyWindowAlpha(int alpha);
+void SetAlpha(int alpha);
+void SetPass(bool on);
+void RepositionStripIfShown();
+void DestroyStrip();
+LRESULT CALLBACK StripProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+void CreateStripController(ICoreWebView2Environment* environment);
+void CreateStripEngine();
+void CreateStripWindow();
+void ShowStrip();
+void ToggleStrip();
+void ToggleStartSurface();
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand);
+
+class DropTarget : public IDropTarget {
+ public:
+  explicit DropTarget(HWND window) : window_(window) {}
+
+  void SetController(ICoreWebView2CompositionController* composition) {
+    controller_.Reset();
+    if (composition) {
+      composition->QueryInterface(IID_PPV_ARGS(&controller_));
+    }
+  }
+
+  // IUnknown: OLE's registration and the window both hold this object.
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
+    if (!out) {
+      return E_POINTER;
+    }
+    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
+      *out = static_cast<IDropTarget*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *out = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&references_); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG left = InterlockedDecrement(&references_);
+    if (left == 0) {
+      delete this;
+    }
+    return (ULONG)left;
+  }
+
+  // IDropTarget: points arrive in screen coordinates and the engine wants them in the window's.
+  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD keys, POINTL at,
+                                      DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->DragEnter(data, keys, point, effect);
+  }
+  HRESULT STDMETHODCALLTYPE DragOver(DWORD keys, POINTL at, DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->DragOver(keys, point, effect);
+  }
+  HRESULT STDMETHODCALLTYPE DragLeave() override {
+    return controller_ ? controller_->DragLeave() : S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD keys, POINTL at, DWORD* effect) override {
+    if (!controller_) {
+      return S_OK;
+    }
+    const POINT point = ClientPoint(at);
+    return controller_->Drop(data, keys, point, effect);
+  }
+
+ private:
+  POINT ClientPoint(POINTL at) const {
+    POINT point = {at.x, at.y};
+    ScreenToClient(window_, &point);
+    if (window_ == g_window) {
+      RECT client = {};
+      if (GetClientRect(window_, &client)) {
+        if (g_flipH) {
+          point.x = client.right - 1 - point.x;
+        }
+        if (g_flipV) {
+          point.y = client.bottom - 1 - point.y;
+        }
+      }
+    }
+    return point;
+  }
+
+  HWND window_ = nullptr;
+  LONG references_ = 1;
+  ComPtr<ICoreWebView2CompositionController3> controller_;
+};
+
+extern ComPtr<DropTarget> g_dropTarget;
 

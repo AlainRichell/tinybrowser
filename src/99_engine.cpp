@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void AttachWebView() {
   g_controller->get_CoreWebView2(&g_webview);
   // En hosting con ventana tambien se acepta un arrastre externo; en composicion el motor lo

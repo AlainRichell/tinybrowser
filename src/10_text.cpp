@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 std::wstring Trim(const std::wstring& text) {
   const size_t first = text.find_first_not_of(L" \t\r\n");
   if (first == std::wstring::npos) {
@@ -120,11 +122,6 @@ void ReplaceToken(std::wstring* html, const wchar_t* token, const std::wstring& 
 // .to association at the copy. The bar asks about the installed copy on every redraw, so the readers
 // are here next to it.
 // What the setup panel offers and what it can say about the copy this machine holds.
-struct SetupInfo {
-  bool installed = false;
-  std::wstring action;  // the word on the button: install, update, reinstall or replace
-  std::wstring note;    // the versions behind that word
-};
 SetupInfo DescribeSetup();
 bool IsInstalled();
 bool FileExists(const std::wstring& path);
@@ -180,7 +177,6 @@ constexpr int kBarCornerMax = 10;
 // The most the panel offers, in layout pixels. A window can only take half its shorter side, so a
 // small one stops at that; the slider still goes all the way and the panel is not rebuilt around
 // the size of the window it is showing over.
-constexpr int kCornerMax = 256;
 
 int ScaleForDpi(int value, UINT dpi);
 UINT WindowDpi(HWND window);
@@ -228,7 +224,6 @@ int VisibleCornerRadiusPx() {
 // curve instead of an arc that starts at full curvature and leaves a seam -- the "squircle" Apple's
 // rounded corners are approximated with. Two is an ellipse; the higher the exponent, the fuller and
 // tighter the corner looks, and the corner size stays the same at any exponent because a and b do.
-constexpr double kCornerExponent = 5.0;
 
 // The curved outline is the compositor's: a CompositionGeometricClip on the visual the engine paints
 // into, so it is rasterized with antialiasing and stays put while the page zooms. The page only

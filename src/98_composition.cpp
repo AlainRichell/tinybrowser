@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void ReportMissingRuntime() {
   const std::wstring bootstrapper = std::wstring(L".\\") + kBootstrapperName;
   const bool hasBootstrapper = GetFileAttributesW(bootstrapper.c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -61,91 +63,8 @@ bool CreateD3DDevice(ComPtr<ID3D11Device>* device) {
 // OLE drop target is the host's job. The windowed controller registers its own, which is why drag and
 // drop worked there and silently stopped working in composition -- these four calls are the whole
 // bridge, and without them the engine rejects every file dragged onto the window.
-class DropTarget : public IDropTarget {
- public:
-  explicit DropTarget(HWND window) : window_(window) {}
-
-  void SetController(ICoreWebView2CompositionController* composition) {
-    controller_.Reset();
-    if (composition) {
-      composition->QueryInterface(IID_PPV_ARGS(&controller_));
-    }
-  }
-
-  // IUnknown: OLE's registration and the window both hold this object.
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
-    if (!out) {
-      return E_POINTER;
-    }
-    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
-      *out = static_cast<IDropTarget*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *out = nullptr;
-    return E_NOINTERFACE;
-  }
-  ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&references_); }
-  ULONG STDMETHODCALLTYPE Release() override {
-    const LONG left = InterlockedDecrement(&references_);
-    if (left == 0) {
-      delete this;
-    }
-    return (ULONG)left;
-  }
-
-  // IDropTarget: points arrive in screen coordinates and the engine wants them in the window's.
-  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD keys, POINTL at,
-                                      DWORD* effect) override {
-    if (!controller_) {
-      return S_OK;
-    }
-    const POINT point = ClientPoint(at);
-    return controller_->DragEnter(data, keys, point, effect);
-  }
-  HRESULT STDMETHODCALLTYPE DragOver(DWORD keys, POINTL at, DWORD* effect) override {
-    if (!controller_) {
-      return S_OK;
-    }
-    const POINT point = ClientPoint(at);
-    return controller_->DragOver(keys, point, effect);
-  }
-  HRESULT STDMETHODCALLTYPE DragLeave() override {
-    return controller_ ? controller_->DragLeave() : S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD keys, POINTL at, DWORD* effect) override {
-    if (!controller_) {
-      return S_OK;
-    }
-    const POINT point = ClientPoint(at);
-    return controller_->Drop(data, keys, point, effect);
-  }
-
- private:
-  POINT ClientPoint(POINTL at) const {
-    POINT point = {at.x, at.y};
-    ScreenToClient(window_, &point);
-    if (window_ == g_window) {
-      RECT client = {};
-      if (GetClientRect(window_, &client)) {
-        if (g_flipH) {
-          point.x = client.right - 1 - point.x;
-        }
-        if (g_flipV) {
-          point.y = client.bottom - 1 - point.y;
-        }
-      }
-    }
-    return point;
-  }
-
-  HWND window_ = nullptr;
-  LONG references_ = 1;
-  ComPtr<ICoreWebView2CompositionController3> controller_;
-};
 
 // Registered once, on the window itself; the controller it forwards to changes with the engine.
-ComPtr<DropTarget> g_dropTarget;
 
 // Builds the DComp tree the strip paints into. The window does not use it any more: its tree is
 // Windows.UI.Composition, the only one with a geometric clip. The strip is a straight rectangle and

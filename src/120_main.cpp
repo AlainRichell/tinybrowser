@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   // Explorer can restart while the app runs; it asks every window with this message to put its

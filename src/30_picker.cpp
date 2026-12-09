@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 HCURSOR CreatePickCursor(COLORREF preview, bool hasPreview) {
   const int size = 32;  // Graphen cursors are a strict 32x32 grid; the pixels are not upscaled.
 

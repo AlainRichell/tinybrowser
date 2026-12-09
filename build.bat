@@ -1,5 +1,5 @@
 @echo off
-rem Builds tinyweb.exe: a single statically linked binary, no runtime to ship.
+rem Builds tinybrowser.exe: a single statically linked binary, no runtime to ship.
 setlocal enabledelayedexpansion
 set "ROOT=%~dp0"
 set "VCVARS=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
@@ -38,10 +38,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
-cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /I"%ROOT%sdk\include" ^
+set "SOURCES=%ROOT%tinybrowser.cpp"
+for %%f in ("%ROOT%src\*.cpp") do set "SOURCES=!SOURCES! %%~f"
+
+cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /GL /I"%ROOT%." /I"%ROOT%sdk\include" ^
    /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" ^
-   "%ROOT%tinybrowser.cpp" /Fe:"%ROOT%tinybrowser.exe" /Fo:"%ROOT%obj\\" ^
-   /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
+   !SOURCES! /Fe:"%ROOT%tinybrowser.exe" /Fo:"%ROOT%obj\\" ^
+   /link /LTCG /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
    "%ROOT%obj\tinybrowser.res" ^
    "%ROOT%sdk\x64\WebView2LoaderStatic.lib" ^
    ole32.lib oleaut32.lib user32.lib gdi32.lib shell32.lib shlwapi.lib version.lib advapi32.lib ^

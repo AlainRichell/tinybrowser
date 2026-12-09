@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void ApplyState(const TinyState& state) {
   if (!g_window || !g_webview || state.url.empty()) {
     return;
@@ -235,14 +237,5 @@ void StateChord() {
 // row for ever, because every spot beside it is equally near: the rectangle test is what starts a
 // second row instead. Simulated from one window, the nine duplicates that follow make 11, an L, a
 // full 2x2, 2x3, 3x3 -- never a row of four.
-struct Spot {
-  RECT rect;
-  int points;
-  long long distance;  // squared gap to the window being duplicated, 0 when touching it
-  long long balance;   // how far the group would be from a whole rectangle of windows
-  long long growth;    // how much area the group would gain
-  int side;            // 0 right, 1 down, 2 left, 3 up
-};
 
-constexpr int kSides = 4;
 

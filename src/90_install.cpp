@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 std::wstring CurrentExe() {
   wchar_t path[MAX_PATH] = {};
   if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) {

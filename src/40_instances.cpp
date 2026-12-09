@@ -1,10 +1,12 @@
+#include "tiny_internal.h"
+
 void ToggleAllInstances();  // defined with the app-wide chord below
 
 // Hiding and showing are commands rather than toggles: every copy of the app obeys the same one on
 // the same press, so two of them can never drift into opposite states. A No ocultable window refuses
 // here, which is the one place every hide path goes through. `force` is the shell's own hide/show
 // cycle (a style change needs one), not a command: the window comes back in the same handler.
-bool HideInstance(bool force = false) {
+bool HideInstance(bool force) {
   if (!force && g_noHide) {
     return false;
   }
@@ -214,45 +216,11 @@ void HandleHotkey(UINT id, LPARAM data) {
 // Virtual-key codes for letters are the uppercase character values: 'S' = 0x53, 'X' = 0x58,
 // 'D' = 0x44, 'Z' = 0x5A, 'C' = 0x43, 'W' = 0x57. Registering the lowercase values is accepted but
 // never matches.
-constexpr UINT kHotkeyKeyS = L'S';
-constexpr UINT kHotkeyKeyX = L'X';
-constexpr UINT kHotkeyKeyD = L'D';
-constexpr UINT kHotkeyKeyZ = L'Z';
-constexpr UINT kHotkeyKeyC = L'C';
-constexpr UINT kHotkeyKeyA = L'A';
-constexpr UINT kHotkeyKeyG = L'G';
-constexpr UINT kHotkeyKeyW = L'W';
-constexpr UINT kHotkeyKeyO = L'O';
-constexpr UINT kHotkeyKeyH = L'H';
-constexpr UINT kHotkeyKeyV = L'V';
-constexpr UINT kHotkeyKeyL = L'L';
-constexpr UINT kHotkeyKeyF = L'F';
 
-struct HotkeyChord {
-  UINT key;
-  UINT id;
-};
-constexpr HotkeyChord kHotkeys[] = {
-    {kHotkeyKeyS, kHotkeyBar},
-    {kHotkeyKeyX, kHotkeyQuit},
-    {kHotkeyKeyD, kHotkeyDuplicate},
-    {kHotkeyKeyZ, kHotkeyBack},
-    {kHotkeyKeyC, kHotkeyPick},
-    {kHotkeyKeyA, kHotkeyHide},
-    {kHotkeyKeyG, kHotkeyState},
-    {kHotkeyKeyW, kHotkeyOne},
-    {kHotkeyKeyO, kHotkeyNoHide},
-    {kHotkeyKeyH, kHotkeyFlipH},
-    {kHotkeyKeyV, kHotkeyFlipV},
-    {kHotkeyKeyL, kHotkeyLink},
-    {kHotkeyKeyF, kHotkeyPass},
-};
-constexpr int kHotkeyCount = 13;
 
 // Only one copy of the app drives Ctrl+Alt+A. The named object is the arbiter: whoever creates it
 // owns the chord, and a copy started later takes it over once the previous owner has exited.
 constexpr wchar_t kChordOwner[] = L"TinyBrowserChordOwner";
-HANDLE g_chordOwner = nullptr;
 
 bool WeOwnTheChord() {
   if (g_chordOwner) {
@@ -276,11 +244,9 @@ bool WeOwnTheChord() {
 //
 // No fixed size on purpose: with a ceiling the copies past it simply vanished from the layout, and
 // the duplicate search went on to place windows on top of the ones it could not see.
-std::vector<HWND> g_instances;
 
 // Ceiling for the drag/push snapshot only, which lives in fixed arrays. Past this many copies a drag
 // stops respecting the ones it did not read; a screen this size cannot really hold that many.
-constexpr int kMaxInstances = 64;
 
 void CollectInstances() {
   g_instances.clear();

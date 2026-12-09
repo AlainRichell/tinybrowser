@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void OnBarCommand(const std::wstring& message) {
   // The page can post while the engines are being closed (Close() pumps the queue): nothing it says
   // applies to a window that is going away.
@@ -77,9 +79,6 @@ void OnBarCommand(const std::wstring& message) {
 // is scaled down until its whole width fits. scrollWidth is in CSS pixels, which do not
 // depend on the current zoom, so measuring it settles after one pass; pages that widen
 // as they load need a couple more, hence the repeated passes and the widest-seen value.
-constexpr int kFitPasses = 3;
-constexpr UINT kFitDelayFirst = 250;
-constexpr UINT kFitDelayNext = 1200;
 
 void ApplyFitZoom() {
   RECT client = {};

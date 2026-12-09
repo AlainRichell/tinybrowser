@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void FillTrayTip(wchar_t* tip, size_t length) {
   CollectInstances();
   const size_t count = g_instances.size();
@@ -215,15 +217,10 @@ void SetTrayOnly(bool on) {
   ApplyTrayMode();
 }
 
-bool g_ctrlDown = false;
-bool g_altDown = false;
-bool g_shiftDown = false;
 // Auto-repeat guard per chord. It lives here, not inside the hook, because a window that starts with
 // the keys already held has to be told about them (see SeedHotkeyState).
-bool g_hotkeyDown[kHotkeyCount] = {};
 // The same guard for the ten number chords, which are not in kHotkeys: the listener owns their
 // plain form, so the hook only ever sees them with Shift down.
-bool g_shortcutDown[10] = {};
 
 // A window born while Ctrl+Alt (and maybe the letter) are already held never sees those keydowns:
 // without this, the copy opened by the first Ctrl+Alt+D answers nothing until the user lets go and

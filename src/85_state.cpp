@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 bool IsStatePath(const std::wstring& text) {
   const size_t length = std::wcslen(kStateFileExtension);
   if (text.size() <= length) {
@@ -234,7 +236,6 @@ bool WriteState(const std::wstring& path, const TinyState& state) {
 
 // The folder the last .to came from, kept for this run only: which file is in use is the file's
 // own business, and the options file is not the place to remember it.
-std::wstring g_stateFolder;
 
 void RememberStateFolder(const std::wstring& path) {
   const size_t slash = path.find_last_of(static_cast<wchar_t>(92));

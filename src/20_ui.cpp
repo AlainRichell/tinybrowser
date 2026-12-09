@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 // The bar is a document, not a page: it loads once and later refreshes patch the values it shows.
 // Re-navigating on every switch reloaded the whole 141x66 document (and re-ran its script) each time
 // a checkbox in its own options panel changed.

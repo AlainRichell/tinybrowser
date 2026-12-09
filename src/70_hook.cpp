@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
   if (code == HC_ACTION && g_window) {
     // A hidden window must not eat anything: its rectangle is still there, so the press and hover

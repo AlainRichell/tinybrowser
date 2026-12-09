@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void SeedHotkeyState() {
   g_ctrlDown = (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0 ||
                (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
@@ -267,15 +269,11 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam) {
 
 // The resize lives mostly OUTSIDE the visible shape: a halo this wide, in layout pixels, plus the
 // first pixel inside the edge (kHaloInner), so the border the pointer lands on is grabbable too.
-constexpr int kHalo = 4;
 // The first layout pixel inside the visible edge is a handle too: that is the pixel the pointer
 // lands on when it is "on the border", and the window owns it, so the cursor can stay stable there.
-constexpr int kHaloInner = 1;
 // How much of the border at a square corner is diagonal, measured along each side from the vertex.
-constexpr int kCornerGrab = 30;
 // A normal within this slope of an axis is that axis: tan(22.5 degrees), the sectors Windows uses
 // for its own sizing borders.
-constexpr double kAxisNormal = 0.4142135623730950;
 
 extern HWND g_stripWindow;  // the floating strip is this window's own surface
 

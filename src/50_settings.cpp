@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void SettingsPath(wchar_t* path) {
   path[0] = 0;
   wchar_t exe[MAX_PATH] = {};
@@ -420,11 +422,6 @@ void UseStateKeyRange(int value) {
 // that chord does. Keeping the window out of the taskbar is a style, not a second window: the engine,
 // the colour key and the window geometry never learn about it.
 
-enum TrayMenu : UINT {
-  kTrayMenuToggle = 1,
-  kTrayMenuNew = 2,
-  kTrayMenuQuit = 3,
-};
 
 // "3 ventanas" is what says the icon is the app and not one of its windows. The count comes from the
 // same enumeration the chord uses, so it is always the copies that exist right now.

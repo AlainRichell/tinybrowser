@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 constexpr wchar_t kStripTemplate[] = LR"HTML(<!doctype html>
 <html><head><meta charset="utf-8"><style>
   :root{color-scheme:dark}
@@ -866,5 +868,4 @@ void ToggleStartSurface() {
   ToggleStrip();
 }
 
-}  // namespace
 

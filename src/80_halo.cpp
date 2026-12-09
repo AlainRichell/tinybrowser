@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 void SetHaloCursor(int edges) {
   if (!edges) {
     return;
@@ -384,30 +386,8 @@ void FitAndPlace() {
 // read in Notepad.
 // Every window a snapshot holds is a [slotN] section, slot0 first, after the [tiny] header that
 // names the file: that header is how a .to says it is a tiny object and not any other .ini.
-constexpr wchar_t kStateHeader[] = L"tiny";
-constexpr wchar_t kSlotSectionFormat[] = L"slot%d";
-constexpr int kMaxSlots = 16;
-constexpr wchar_t kStateFileExtension[] = L".to";
-constexpr wchar_t kStateProgId[] = L"TinyBrowser.to";
 // The id this app wrote before the product had a name. Registry key names are case-insensitive, so
 // this is the same key as the one above and only the text of these two strings differs: an older
 // install's `.to` value still says this one, so it has to count as ours when re-taking the extension.
-constexpr wchar_t kLegacyStateProgId[] = L"tinybrowser.to";
 
-struct TinyState {
-  std::wstring url;
-  RECT rect = {};
-  bool hasRect = false;
-  std::vector<COLORREF> keyColours;
-  int keyRange = -1;  // -1: the file carries none, so the option stays as it is
-  int zoom = 0;       // thousandths of the factor, 0 when none was saved
-  int pinned = -1;    // 0 or 1; -1 when the file is older and says nothing, so it stays pinned
-  int radius = -1;    // 0-100; -1 when the file is older and says nothing, so the window stays square
-  // 0 or 1; -1 when the file is older and says nothing, so the window keeps whatever it answers.
-  int noHide = -1;
-  int alpha = -1;  // 20-100; -1 when the file is older and says nothing, so the fade stays as it is
-  int pass = -1;   // 0 or 1; -1 when the file is older, so the mouse stays as it is
-  int flip = 0;      // bits: 1 horizontal, 2 vertical; older files open unflipped
-  std::wstring container;  // empty in the Default profile, and in every file older than containers
-};
 

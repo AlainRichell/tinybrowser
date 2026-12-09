@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   // Explorer restarted: the shell lost every icon it had and asks the apps to put theirs back. Not
   // while closing: the icon goes away with this window.
@@ -285,17 +287,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
 // process, hosted with composition and a transparent background: that is what lets the line drop to
 // half strength when the pointer is elsewhere, with the desktop showing through it.
 // -------------------------------------------------------------------------------------------------
-constexpr wchar_t kStripClass[] = L"TinyBrowserStrip";
 // The measurements the CSS is built with. They live here, and not only in the template, because the
 // host is the one that decides how wide the strip is: the two numbers have to be the same one.
-constexpr int kStripButton = 18;
-constexpr int kStripGapPx = 2;
-constexpr int kStripPadding = 3;
-constexpr int kStripBorder = 1;
-constexpr int kStripUrl = 94;
 // Exactly one button plus the bar's own padding and border: the box-sizing is border-box on both
 // sides, so a line two pixels shorter than this clips the buttons.
-constexpr int kStripHeight = kStripButton + 2 * kStripPadding + 2 * kStripBorder;
-constexpr int kStripGap = 4;   // air between the strip and the window it belongs to
-constexpr int kStripSide = 4;  // how much narrower than the window it is, at most, on each side
 

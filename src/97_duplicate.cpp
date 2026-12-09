@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 long long Area(const RECT& rect) {
   return (long long)(rect.right - rect.left) * (long long)(rect.bottom - rect.top);
 }
@@ -151,7 +153,7 @@ bool FindDuplicateSpot(RECT* spot, int gap) {
 // leaves free, in this window's size, carrying the container and the corners. A duplicate also
 // carries what the window was showing -- the colours it had keyed and, when the margin came from a
 // .to, that margin too; a link opens clean. The address goes last, quoted.
-void OpenNewInstance(const std::wstring& url, bool carryKey, bool peek = false) {
+void OpenNewInstance(const std::wstring& url, bool carryKey, bool peek) {
   if (!g_window || url.empty()) {
     return;
   }

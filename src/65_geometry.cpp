@@ -1,3 +1,5 @@
+#include "tiny_internal.h"
+
 bool CornerCentre(int x, int y, int width, int height, int radius, int* centreX, int* centreY) {
   *centreX = x < radius ? radius : (x >= width - radius ? width - radius : -1);
   *centreY = y < radius ? radius : (y >= height - radius ? height - radius : -1);
@@ -338,8 +340,6 @@ void DesktopBounds(RECT* desktop) {
 
 // Air each window keeps on its own sides: two of them therefore end up 4 px apart, and touching is
 // only what is left when the screen has no room for the gap.
-constexpr int kWindowMargin = 2;
-constexpr int kWindowGap = kWindowMargin * 2;
 
 // True when the rectangles share more than an edge, on both axes.
 bool Overlaps(const RECT& a, const RECT& b) {
@@ -513,18 +513,13 @@ RECT ConstrainResize(const RECT& from, const RECT& to) {
 // mouse: it comes from where the two windows are on screen -- the pushed one leaves by the side it
 // is already on -- and the axis is the one that needs the least travel, so a corner contact is a
 // nudge instead of a shove. Both are right angles, never diagonals.
-struct Escape {
-  bool horizontal;
-  bool forward;  // right or down
-  int travel;
-};
 
-Escape ChooseEscape(const RECT& rect, const RECT& mover, int forcedAxis) {
+EscapeChoice ChooseEscape(const RECT& rect, const RECT& mover, int forcedAxis) {
   const int overlapX = (rect.right < mover.right ? rect.right : mover.right) -
                        (rect.left > mover.left ? rect.left : mover.left);
   const int overlapY = (rect.bottom < mover.bottom ? rect.bottom : mover.bottom) -
                        (rect.top > mover.top ? rect.top : mover.top);
-  Escape escape = {};
+  EscapeChoice escape = {};
   escape.horizontal = forcedAxis >= 0 ? forcedAxis == 1 : overlapX <= overlapY;
   const int rectCentreX = (rect.left + rect.right) / 2;
   const int rectCentreY = (rect.top + rect.bottom) / 2;
@@ -546,7 +541,7 @@ Escape ChooseEscape(const RECT& rect, const RECT& mover, int forcedAxis) {
   return escape;
 }
 
-RECT AfterEscape(const RECT& rect, const Escape& escape) {
+RECT AfterEscape(const RECT& rect, const EscapeChoice& escape) {
   RECT moved = rect;
   const int shift = escape.forward ? escape.travel : -escape.travel;
   if (escape.horizontal) {
@@ -584,7 +579,7 @@ bool PushNeighbours(const RECT& target) {
     for (int i = 0; i < count; ++i) {
       if (owner[m] == i) continue;
       if (!Overlaps(pending[i], movers[m])) continue;
-      const Escape shortest = ChooseEscape(pending[i], movers[m], -1);
+      const EscapeChoice shortest = ChooseEscape(pending[i], movers[m], -1);
       RECT moved = AfterEscape(pending[i], shortest);
       if (!InsideDesktop(moved)) {
         // The shortest way out has no room here; the other axis may still have some.
