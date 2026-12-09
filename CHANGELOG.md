@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.1.40 - 2026-12-09
+
+- **El cursor del gotero es ahora un gotero de pixel art**, en el estilo de la familia Graphen: una
+  rejilla estricta de 32×32, contorno blanco de un píxel, bombilla, collar ancho, tubo de vidrio y
+  boquilla corta; el color que se toma es el líquido del tubo. La punta sigue siendo el punto exacto
+  que lee el píxel.
+- El glifo es un mapa literal de 32×32 (una letra por píxel) y el cursor reusa su DIB y su máscara,
+  pintando desde una base precalculada: mover el gotero armado ya no rearma la imagen en cada punto.
+- La versión sube a **1.1.40**.
+
 ## 1.1.39 - 2026-12-05
 
 - **El tooltip de los enlaces sigue a la ventana.** El motor de WebView2 guarda la posición de la

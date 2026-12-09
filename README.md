@@ -4,6 +4,7 @@
 [![downloads](https://img.shields.io/github/downloads/AlainRichell/tinybrowser/total?color=4a90c2)](https://github.com/AlainRichell/tinybrowser/releases)
 [![licence](https://img.shields.io/github/license/AlainRichell/tinybrowser?color=4a90c2)](LICENSE)
 [![Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-4a90c2)](#requirements)
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/alainrichell/tinybrowser?utm_source=readme&utm_medium=badge)
 
 <img src="docs/bar.png" width="330" align="right" alt="tinybrowser's start bar: the address field, six buttons and the container name">
 
@@ -11,7 +12,7 @@
 window that sits in a corner of your desktop over whatever else you are doing. Type an address (or a
 search) and it navigates right there, with the same engine Edge uses.
 
-**811,520 bytes.** One `.exe`. No installer, no Python, no .NET, no VC++ redistributable: copy it to
+**812,544 bytes.** One `.exe`. No installer, no Python, no .NET, no VC++ redistributable: copy it to
 any Windows PC and it runs.
 
 **[Download](https://github.com/AlainRichell/tinybrowser/releases/latest)** ·
@@ -30,13 +31,13 @@ window manager gymnastics: it is always on top, it can be pinned per window, and
 every copy when you need the desktop back.
 
 The other half of the idea is weight. Embedding an engine would mean tens of megabytes; WebView2 is
-already part of Windows, so the program itself is a single 793 KB executable written in C++.
+already part of Windows, so the program itself is a single 794 KB executable written in C++.
 
 ## How it compares
 
 A normal browser can be pinned with PowerToys and shrunk by hand, but it still carries a whole browser
 shell and one shared profile. An Electron mini-browser carries 80–150 MB of runtime to draw the same
-small window. tiny is one 793 KB `.exe` on the engine Windows already ships, with per-window
+small window. tiny is one 794 KB `.exe` on the engine Windows already ships, with per-window
 containers and `.to` snapshots. The [website](https://alainrichell.github.io/tinybrowser/#compare) has
 the full table; the short version is size, install and per-window identity.
 

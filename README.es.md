@@ -8,7 +8,7 @@ Un navegador de escritorio de **160x90 píxeles**: una ventana sin marco, siempr
 tener un sitio a la vista mientras trabajás en otra cosa. No es un visor de una URL fija — le
 escribís una dirección (o buscás) y navega ahí mismo, con el motor de Edge embebido.
 
-**811.520 bytes.** Un solo `.exe`, sin Python, sin .NET y sin la redistribuible de Visual C++:
+**812.544 bytes.** Un solo `.exe`, sin Python, sin .NET y sin la redistribuible de Visual C++:
 se copia a cualquier PC con Windows y anda.
 
 **[Descargar](https://github.com/AlainRichell/tinybrowser/releases/latest)** ·
@@ -135,7 +135,7 @@ se hace en tu carpeta de usuario y en tu cuenta: no pide permisos de administrad
 - El panel muestra la versión instalada y la de esta build, y es el estado de la máquina, así que todas
   las ventanas ven lo mismo.
 - La versión y los nombres viajan en el exe (recurso `VERSIONINFO`): Explorer y la barra de tareas
-  dicen **Tiny Browser** 1.1.39, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
+  dicen **Tiny Browser** 1.1.40, y el `.to` aparece como *Tiny Browser snapshot*. La versión se cambia en
   `tinyversion.h`, un solo lugar para el recurso y para el panel.
 
 ### Guardar un estado: los archivos `.to`
