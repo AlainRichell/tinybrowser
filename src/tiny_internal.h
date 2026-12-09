@@ -337,6 +337,7 @@ bool g_ctrlClickPeek = false;  // Ctrl without Shift: the link opens as a peek, 
 ULONGLONG g_ctrlClickTick = 0;
 constexpr ULONGLONG kCtrlClickWindow = 1500;  // milliseconds between the press and its answer
 bool g_showingBar = false;     // the document on screen is our own bar, not a page
+bool g_barReady = false;       // the bar document finished loading: refreshes can patch it in place
 bool g_setupPanel = false;     // one-shot: the next bar comes up with the setup panel open
 bool g_settingsPanel = false;  // ... and the same for the options panel, opened from the strip
 bool g_commandsPanel = false;  // ... and for the help panel, likewise

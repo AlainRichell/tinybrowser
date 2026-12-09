@@ -119,6 +119,10 @@ void AttachWebView() {
               // La pagina (o el bar, que no es una pagina) ya esta: el bloque se va.
               HideStartSkeleton();
             }
+            if (!cancelled && g_showingBar) {
+              // The bar document is now live: later refreshes patch it instead of reloading it.
+              g_barReady = true;
+            }
             if (!g_showingBar && !landed.empty()) {
               g_url = landed;
               ++g_documents;  // a page really landed: from here on, back means somewhere real

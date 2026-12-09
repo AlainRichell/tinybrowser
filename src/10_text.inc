@@ -165,6 +165,7 @@ bool SameContainer(const std::wstring& left, const std::wstring& right);
 std::vector<std::wstring> ReadContainers();
 std::wstring ContainerOptions();
 std::wstring ContainerBrand();
+std::wstring JsString(const std::wstring& text);  // the bar refreshes itself in place
 COLORREF ContainerColour(const std::wstring& name);
 void RememberContainer(const std::wstring& name);
 void SwitchContainer(const std::wstring& name);

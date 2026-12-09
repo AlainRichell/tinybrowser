@@ -1,53 +1,101 @@
+// The bar is a document, not a page: it loads once and later refreshes patch the values it shows.
+// Re-navigating on every switch reloaded the whole 141x66 document (and re-ran its script) each time
+// a checkbox in its own options panel changed.
+void UpdateBarScript(bool openSetup, bool openSettings, bool openCommands) {
+  const SetupInfo setup = DescribeSetup();
+  const bool desktop = FileExists(DesktopShortcutPath());
+  std::wstring js;
+  js.reserve(1024);
+  js += L"(function(){var $=function(i){return document.getElementById(i);};";
+  js += L"$('url').value=" + JsString(g_url) + L";";
+  const wchar_t* canGo = g_url.empty() ? L"true" : L"false";
+  js += std::wstring(L"$('back').disabled=") + canGo + L";$('fwd').disabled=" + canGo + L";";
+  js += std::wstring(L"$('nooverlap').checked=") + (g_blockOverlap ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('push').checked=") + (g_pushOthers ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('push').disabled=") + (g_blockOverlap ? L"false" : L"true") + L";";
+  js += std::wstring(L"$('trayonly').checked=") + (g_trayOnly ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('stripstays').checked=") + (g_stripStays ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('stripclose').checked=") + (g_stripCloseWindow ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('nohide').checked=") + (g_noHide ? L"true" : L"false") + L";";
+  js += L"$('keyrange').value=" + std::to_wstring(g_keyRange) +
+        L";$('keyrangevalue').textContent=" + JsString(std::to_wstring(g_keyRange)) + L";";
+  js += L"$('corner').value=" + std::to_wstring(g_cornerRadius) +
+        L";$('cornervalue').textContent=" + JsString(std::to_wstring(g_cornerRadius)) + L";";
+  js += L"$('container').innerHTML=" + JsString(ContainerOptions()) + L";";
+  js += L"$('brand').innerHTML=" + JsString(ContainerBrand()) + L"+'tinybrowser 2026';";
+  js += std::wstring(L"$('settings').hidden=") + (openSettings ? L"false" : L"true") + L";";
+  js += std::wstring(L"$('commands').hidden=") + (openCommands ? L"false" : L"true") + L";";
+  js += std::wstring(L"$('setup').hidden=") + (openSetup ? L"false" : L"true") + L";";
+  js += L"$('setupaction').textContent=" + JsString(setup.action) + L";";
+  js += std::wstring(L"$('setupremove').disabled=") + (setup.installed ? L"false" : L"true") + L";";
+  js += std::wstring(L"$('desktopicon').checked=") + (desktop ? L"true" : L"false") + L";";
+  js += std::wstring(L"$('desktopicon').disabled=") + (setup.installed ? L"false" : L"true") + L";";
+  js += L"var note=document.querySelector('#setup .note');if(note){note.textContent=" +
+        JsString(setup.note) + L";}";
+  js += L"var u=$('url');u.focus();u.select();";
+  js += L"})();";
+  g_webview->ExecuteScript(js.c_str(), nullptr);
+}
+
 void ShowBar() {
   if (!g_webview) {
     return;
   }
-  std::wstring html(kBarTemplate);
-  const size_t at = html.find(L"%URL%");
-  if (at != std::wstring::npos) {
-    html.replace(at, 5, EscapeAttribute(g_url));
-  }
-  // Nothing to go back to, reload or duplicate until a page has been loaded: those buttons say so
-  // instead of doing nothing or, worse, reloading the bar itself into a blank window.
-  const std::wstring disabled = g_url.empty() ? L" disabled" : L"";
-  for (size_t slot = html.find(L"%DISABLED%"); slot != std::wstring::npos;
-       slot = html.find(L"%DISABLED%", slot)) {
-    html.replace(slot, 10, disabled);
-    slot += disabled.size();  // every button has its own placeholder, not just the first
-  }
-  ReplaceToken(&html, L"%CHECKED_OVERLAP%", g_blockOverlap ? L" checked" : L"");
-  ReplaceToken(&html, L"%CHECKED_NOHIDE%", g_noHide ? L" checked" : L"");
-  ReplaceToken(&html, L"%CHECKED_PUSH%", g_pushOthers ? L" checked" : L"");
-  ReplaceToken(&html, L"%CHECKED_TRAY%", g_trayOnly ? L" checked" : L"");
-  ReplaceToken(&html, L"%CHECKED_STAYS%", g_stripStays ? L" checked" : L"");
-  ReplaceToken(&html, L"%CHECKED_STRIPCLOSE%", g_stripCloseWindow ? L" checked" : L"");
-  wchar_t rangeValue[8] = {};
-  wsprintfW(rangeValue, L"%d", g_keyRange);
-  ReplaceToken(&html, L"%KEY_RANGE%", rangeValue);
-  wchar_t corners[8] = {};
-  wsprintfW(corners, L"%d", g_cornerRadius);
-  ReplaceToken(&html, L"%CORNER_RADIUS%", corners);
-  // Which container this window is in: the brand line says it with a dot, and the options panel
-  // lists the ones the machine already knows.
-  ReplaceToken(&html, L"%CONTAINER_BRAND%", ContainerBrand());
-  ReplaceToken(&html, L"%CONTAINER_OPTIONS%", ContainerOptions());
-  // Pushing without the rule above it makes no sense, so it is disabled in place, not hidden.
-  ReplaceToken(&html, L"%PUSH_DISABLED%", g_blockOverlap ? L"" : L" disabled");
-  // The setup panel speaks about the machine, not about this window, so every bar reads the same
-  // answer: which button it offers, whether the copy is there and whether the icon exists.
-  const SetupInfo setup = DescribeSetup();
-  ReplaceToken(&html, L"%SETUP_HIDDEN%", g_setupPanel ? L"" : L" hidden");
+  const bool openSetup = g_setupPanel;
+  const bool openSettings = g_settingsPanel;
+  const bool openCommands = g_commandsPanel;
   g_setupPanel = false;
-  // Opened from the strip, which has no room for a panel: the bar comes up with it already open.
-  ReplaceToken(&html, L"%SETTINGS_HIDDEN%", g_settingsPanel ? L"" : L" hidden");
   g_settingsPanel = false;
-  ReplaceToken(&html, L"%COMMANDS_HIDDEN%", g_commandsPanel ? L"" : L" hidden");
   g_commandsPanel = false;
-  ReplaceToken(&html, L"%SETUP_ACTION%", setup.action);
-  ReplaceToken(&html, L"%SETUP_STATUS%", setup.note);
-  ReplaceToken(&html, L"%SETUP_REMOVE_DISABLED%", setup.installed ? L"" : L" disabled");
-  ReplaceToken(&html, L"%DESKTOP_CHECKED%", FileExists(DesktopShortcutPath()) ? L" checked" : L"");
-  ReplaceToken(&html, L"%DESKTOP_DISABLED%", setup.installed ? L"" : L" disabled");
+  if (g_barReady) {
+    UpdateBarScript(openSetup, openSettings, openCommands);
+  } else {
+    std::wstring html(kBarTemplate);
+    const size_t at = html.find(L"%URL%");
+    if (at != std::wstring::npos) {
+      html.replace(at, 5, EscapeAttribute(g_url));
+    }
+    // Nothing to go back to, reload or duplicate until a page has been loaded: those buttons say so
+    // instead of doing nothing or, worse, reloading the bar itself into a blank window.
+    const std::wstring disabled = g_url.empty() ? L" disabled" : L"";
+    for (size_t slot = html.find(L"%DISABLED%"); slot != std::wstring::npos;
+         slot = html.find(L"%DISABLED%", slot)) {
+      html.replace(slot, 10, disabled);
+      slot += disabled.size();  // every button has its own placeholder, not just the first
+    }
+    ReplaceToken(&html, L"%CHECKED_OVERLAP%", g_blockOverlap ? L" checked" : L"");
+    ReplaceToken(&html, L"%CHECKED_NOHIDE%", g_noHide ? L" checked" : L"");
+    ReplaceToken(&html, L"%CHECKED_PUSH%", g_pushOthers ? L" checked" : L"");
+    ReplaceToken(&html, L"%CHECKED_TRAY%", g_trayOnly ? L" checked" : L"");
+    ReplaceToken(&html, L"%CHECKED_STAYS%", g_stripStays ? L" checked" : L"");
+    ReplaceToken(&html, L"%CHECKED_STRIPCLOSE%", g_stripCloseWindow ? L" checked" : L"");
+    wchar_t rangeValue[8] = {};
+    wsprintfW(rangeValue, L"%d", g_keyRange);
+    ReplaceToken(&html, L"%KEY_RANGE%", rangeValue);
+    wchar_t corners[8] = {};
+    wsprintfW(corners, L"%d", g_cornerRadius);
+    ReplaceToken(&html, L"%CORNER_RADIUS%", corners);
+    // Which container this window is in: the brand line says it with a dot, and the options panel
+    // lists the ones the machine already knows.
+    ReplaceToken(&html, L"%CONTAINER_BRAND%", ContainerBrand());
+    ReplaceToken(&html, L"%CONTAINER_OPTIONS%", ContainerOptions());
+    // Pushing without the rule above it makes no sense, so it is disabled in place, not hidden.
+    ReplaceToken(&html, L"%PUSH_DISABLED%", g_blockOverlap ? L"" : L" disabled");
+    // The setup panel speaks about the machine, not about this window, so every bar reads the same
+    // answer: which button it offers, whether the copy is there and whether the icon exists.
+    const SetupInfo setup = DescribeSetup();
+    ReplaceToken(&html, L"%SETUP_HIDDEN%", openSetup ? L"" : L" hidden");
+    // Opened from the strip, which has no room for a panel: the bar comes up with it already open.
+    ReplaceToken(&html, L"%SETTINGS_HIDDEN%", openSettings ? L"" : L" hidden");
+    ReplaceToken(&html, L"%COMMANDS_HIDDEN%", openCommands ? L"" : L" hidden");
+    ReplaceToken(&html, L"%SETUP_ACTION%", setup.action);
+    ReplaceToken(&html, L"%SETUP_STATUS%", setup.note);
+    ReplaceToken(&html, L"%SETUP_REMOVE_DISABLED%", setup.installed ? L"" : L" disabled");
+    ReplaceToken(&html, L"%DESKTOP_CHECKED%", FileExists(DesktopShortcutPath()) ? L" checked" : L"");
+    ReplaceToken(&html, L"%DESKTOP_DISABLED%", setup.installed ? L"" : L" disabled");
+    g_webview->NavigateToString(html.c_str());
+    g_barReady = false;
+  }
   g_showingBar = true;
   ResetFit();
   ResizeIfCanonical(kBarWidth, kBarHeight);
@@ -58,7 +106,6 @@ void ShowBar() {
   }
   SetPageZoomControl(false);
   HideStartSkeleton();  // el bar no es una pagina: no hay esqueleto que esperar
-  g_webview->NavigateToString(html.c_str());
 }
 
 void Navigate(const std::wstring& target) {
@@ -71,6 +118,7 @@ void Navigate(const std::wstring& target) {
   }
   g_url = url;
   g_showingBar = false;
+  g_barReady = false;
   g_stateZoom = 0;  // a page that is opened is fitted; only a .to says otherwise
   g_cornerZoom = 1.0;  // the page starts at its raw size and the fit brings the corner down with it
   ResetFit();
