@@ -348,6 +348,9 @@ void UpdateWindowClip() {
     g_wincomp.webView.Clip(nullptr);
     g_wincomp.clip = nullptr;
     g_wincomp.pathGeometry = nullptr;
+    g_wincomp.clipWidth = -1.0f;
+    g_wincomp.clipHeight = -1.0f;
+    g_wincomp.clipRadius = -1.0f;
     if (g_wincomp.skeleton) {
       g_wincomp.skeleton.Clip(nullptr);
     }
@@ -355,6 +358,13 @@ void UpdateWindowClip() {
     return;
   }
   const float radius = (float)(radiusPx / scale);
+  // The zoom and the fit call this at every step, but the clip only changes when the size or the
+  // radius does: the geometry, the D2D factory and the WinRT clip are kept until then.
+  if (g_wincomp.clip && width == g_wincomp.clipWidth && height == g_wincomp.clipHeight &&
+      radius == g_wincomp.clipRadius) {
+    UpdateLinkRing();
+    return;
+  }
   winrt::com_ptr<ID2D1PathGeometry> geometry;
   if (FAILED(g_wincomp.d2dFactory->CreatePathGeometry(geometry.put()))) {
     return;
@@ -374,6 +384,9 @@ void UpdateWindowClip() {
   if (g_wincomp.skeleton) {
     g_wincomp.skeleton.Clip(g_wincomp.clip);  // la misma superelipse que la pagina
   }
+  g_wincomp.clipWidth = width;
+  g_wincomp.clipHeight = height;
+  g_wincomp.clipRadius = radius;
   UpdateLinkRing();
 }
 

@@ -87,7 +87,14 @@ DWORDLONG CurrentVersionPacked() {
 // The update story in one place: the panel gets a word for its button and a line for the versions,
 // chosen by comparing the installed copy's number with this build's. Equal numbers offer a reinstall,
 // an older copy an update, and a newer one is named instead of being written over without saying so.
-SetupInfo DescribeSetup() {
+// The bar and the setup panel ask for this on every refresh; the answer only changes when the
+// machine's copy does, so the install and uninstall throw the cached one away.
+static SetupInfo g_setupInfo;
+static bool g_setupInfoValid = false;
+
+static void InvalidateSetupInfo() { g_setupInfoValid = false; }
+
+static SetupInfo ComputeSetupInfo() {
   SetupInfo info;
   info.installed = IsInstalled();
   const std::wstring build = TINY_VERSION_WIDE;
@@ -113,13 +120,28 @@ SetupInfo DescribeSetup() {
   return info;
 }
 
+SetupInfo DescribeSetup() {
+  if (!g_setupInfoValid) {
+    g_setupInfo = ComputeSetupInfo();
+    g_setupInfoValid = true;
+  }
+  return g_setupInfo;
+}
+
 std::wstring DesktopShortcutPath() {
+  static std::wstring cached;
+  static bool valid = false;
+  if (valid) {
+    return cached;
+  }
   wchar_t folder[MAX_PATH] = {};
   if (FAILED(
           SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, folder))) {
     return std::wstring();
   }
-  return std::wstring(folder) + L"\\tiny.lnk";
+  cached = std::wstring(folder) + L"\\tiny.lnk";
+  valid = true;
+  return cached;
 }
 
 // Same folder written two ways: case does not matter on Windows, nor does a trailing separator.
@@ -517,6 +539,7 @@ void StopListener() {
 }
 
 void DoInstall() {
+  InvalidateSetupInfo();
   // The listener runs from the very copy this install is about to overwrite, so it goes down first:
   // that is what keeps the file free, and it stops the chord from staying in a copy parked in %TEMP%.
   StopListener();
@@ -543,6 +566,7 @@ void DoInstall() {
 // Uninstalling takes away everything installing put there. The WebView2 profile stays: it is the
 // logins and cookies of every page you opened, not part of the program.
 void DoUninstall() {
+  InvalidateSetupInfo();
   // Before anything else: nothing should answer Ctrl+Alt+T once the app is gone, and the copy the
   // listener runs from is the one deleted below.
   WriteListenerRunValue(false);

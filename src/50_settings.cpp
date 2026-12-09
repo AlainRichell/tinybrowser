@@ -227,6 +227,8 @@ void CreateContainersFile(const std::wstring& path) {
 // the old section still has, plus the profiles already on disk -- the folders are what exists, and a
 // list that was lost that way comes back instead of hiding data. From then on the file is the menu, so
 // removing a row still only takes it out of the menu, as it always did.
+static void InvalidateContainers();
+
 void MigrateContainersOnce() {
   const std::wstring path = ContainersPath();
   if (path.empty() || FileExists(path)) {
@@ -257,9 +259,20 @@ void MigrateContainersOnce() {
   for (const std::wstring& name : names) {
     WritePrivateProfileStringW(kContainersSection, name.c_str(), L"1", path.c_str());
   }
+  InvalidateContainers();
 }
 
+// The options panel and the bar rebuild the list on every refresh; the file only changes when a
+// container is remembered or the startup migration writes it.
+static std::vector<std::wstring> g_containersCache;
+static bool g_containersValid = false;
+
+static void InvalidateContainers() { g_containersValid = false; }
+
 std::vector<std::wstring> ReadContainers() {
+  if (g_containersValid) {
+    return g_containersCache;
+  }
   std::vector<std::wstring> names;
   const std::wstring path = ContainersPath();
   if (!path.empty()) {
@@ -283,6 +296,8 @@ std::vector<std::wstring> ReadContainers() {
       }
     }
   }
+  g_containersCache = names;
+  g_containersValid = true;
   return names;
 }
 
@@ -299,6 +314,7 @@ void RememberContainer(const std::wstring& name) {
     CreateContainersFile(path);
   }
   WritePrivateProfileStringW(kContainersSection, name.c_str(), L"1", path.c_str());
+  InvalidateContainers();
 }
 
 // Firefox gives each container a colour, and the dot beside the name is how a window says which jar

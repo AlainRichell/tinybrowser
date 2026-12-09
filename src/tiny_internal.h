@@ -270,6 +270,9 @@ struct WinComposition {
   float linkWidth = -1.0f;
   float linkHeight = -1.0f;
   float linkRadius = -1.0f;
+  float clipWidth = -1.0f;  // last size and radius the window clip was built for
+  float clipHeight = -1.0f;
+  float clipRadius = -1.0f;
   wuc::CompositionGeometricClip clip{nullptr};
   wuc::CompositionPathGeometry pathGeometry{nullptr};
   winrt::com_ptr<ID2D1Factory> d2dFactory;
