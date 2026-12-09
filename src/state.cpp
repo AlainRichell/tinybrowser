@@ -86,7 +86,6 @@ bool g_barReady = false;       // the bar document finished loading: refreshes c
 bool g_setupPanel = false;     // one-shot: the next bar comes up with the setup panel open
 bool g_settingsPanel = false;  // ... and the same for the options panel, opened from the strip
 bool g_commandsPanel = false;  // ... and for the help panel, likewise
-int g_fitPass = 0;     // measurements taken for the current page
 int g_widestSeen = 0;  // widest layout seen for the current page, in CSS pixels
 double g_bodyFont = 0.0;  // body font size of the page, in CSS pixels
 int g_stateZoom = 0;  // thousandths of the factor, 0 when the page is fitted as usual

@@ -54,6 +54,11 @@ void AttachWebView() {
                 if (g_peek) {
                   BeginClose();
                 }
+              } else if (wcsncmp(raw, L"fit:", 4) == 0) {
+                const wchar_t* comma = std::wcschr(raw + 4, L',');
+                const int width = (int)std::wcstol(raw + 4, nullptr, 10);
+                const int font = comma ? (int)std::wcstol(comma + 1, nullptr, 10) : 0;
+                FitToWidth(width, font);
               } else {
                 OnBarCommand(raw);
               }
@@ -95,6 +100,18 @@ void AttachWebView() {
           })
           .Get(),
       &blankToken);
+
+  EventRegistrationToken startingToken = {};
+  g_webview->add_NavigationStarting(
+      Callback<ICoreWebView2NavigationStartingEventHandler>(
+          [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs*) -> HRESULT {
+            // The new document measures itself, so a fit from the old one must not survive; the
+            // reset lives here, before the page can post its first fit:, not on NavigationCompleted.
+            ResetFit();
+            return S_OK;
+          })
+          .Get(),
+      &startingToken);
 
   EventRegistrationToken navigatedToken = {};
   g_webview->add_NavigationCompleted(

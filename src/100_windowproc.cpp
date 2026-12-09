@@ -54,9 +54,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         if (GetCursorPos(&tip)) {
           RefreshPickPreview(tip);
         }
-      } else if (wparam == kFitTimer) {
-        KillTimer(window, kFitTimer);
-        OnFitTimer();
       } else if (wparam == kTopmostTimer) {
         if (g_pinned && BarIsAbove()) {
           SetWindowPos(g_window, HWND_TOPMOST, 0, 0, 0, 0,

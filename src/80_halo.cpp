@@ -276,7 +276,6 @@ void UpdateHaloOverlay() {
 
 
 void ResetFit() {
-  g_fitPass = 0;
   g_widestSeen = 0;
   g_bodyFont = 0.0;
 }
@@ -287,7 +286,6 @@ void StartFit() {
   if (g_showingBar) {
     return;
   }
-  ResetFit();
   if (g_stateZoom > 0) {
     // Restored from a .to: the zoom in the file is the whole point, so the page is not measured.
     // It holds while the window is resized too, and the fit takes over again the next time an
@@ -299,15 +297,15 @@ void StartFit() {
     }
     return;
   }
-  SetTimer(g_window, kFitTimer, kFitDelayFirst, nullptr);
-}
-void OnFitTimer() {
-  FitPageWidth();
-  if (++g_fitPass < kFitPasses) {
-    SetTimer(g_window, kFitTimer, kFitDelayNext, nullptr);
+  // The page's ResizeObserver posts its content width as soon as it lays out, and the fit was
+  // already applied from that message; here it is re-applied only to pick up a new client width
+  // (a resize settle). The scan is the fallback for a document that never reported.
+  if (g_widestSeen > 0) {
+    ApplyFitZoom();
+  } else {
+    FitPageWidth();
   }
 }
-
 // Bottom right of the desktop, above the taskbar: the work area is what the shell leaves free.
 void DefaultPlacement(int width, int height, int* x, int* y) {
   RECT work = {};

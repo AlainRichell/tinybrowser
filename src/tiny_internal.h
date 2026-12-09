@@ -67,7 +67,6 @@ constexpr int  kBarHeight = 66;
 constexpr int  kMinWidth = 60;   // the window can be resized down to this and no further
 constexpr int  kMinHeight = 60;
 constexpr int  kMargin = 24;   // gap to the right and bottom edges of the desktop
-constexpr UINT_PTR kFitTimer = 1;      // one-shot: measure the page after it settles
 constexpr UINT_PTR kResizeTimer = 2;   // one-shot: re-fit once the resize drag settles
 constexpr UINT_PTR kTopmostTimer = 3;  // short retries while the bar takes the foreground
 constexpr UINT_PTR kPeekTimer = 4;     // one-shot: close a peek after it really lost the foreground
@@ -355,7 +354,6 @@ extern bool g_hiddenByW;
 // obeyed: Close() pumps the message queue, so a command dispatched in the middle of the teardown would
 // re-enter a window that is being taken apart.
 extern bool g_closing;
-extern int g_fitPass;
 extern int g_widestSeen;
 extern double g_bodyFont;
 // Zoom a .to brought in. While it is set the fit keeps its hands off the page: a window restored
@@ -432,9 +430,6 @@ constexpr int kCornerGrab = 30;
 constexpr double kAxisNormal = 0.4142135623730950;
 constexpr int kWindowMargin = 2;
 constexpr int kWindowGap = kWindowMargin * 2;
-constexpr int kFitPasses = 3;
-constexpr UINT kFitDelayFirst = 250;
-constexpr UINT kFitDelayNext = 1200;
 constexpr wchar_t kStateHeader[] = L"tiny";
 constexpr wchar_t kSlotSectionFormat[] = L"slot%d";
 constexpr int kMaxSlots = 16;
@@ -825,6 +820,33 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
     cornerScrollbar((radius || 0) > 0);
     cornerBackdrop();
   };
+  // The page reports its content width to the host; the host zooms to fit. A ResizeObserver on
+  // the root and the body is the event: the old 250/1200 ms passes measured every element three
+  // times in a row.
+  var fitPending = false;
+  function postFit() {
+    if (fitPending) { return; }
+    fitPending = true;
+    requestAnimationFrame(function () {
+      fitPending = false;
+      var d = document.documentElement, b = document.body;
+      var w = Math.max(d ? d.scrollWidth : 0, b ? b.scrollWidth : 0);
+      if (w <= 0) { return; }
+      var f = b ? Math.round((parseFloat(getComputedStyle(b).fontSize) || 0) * 100) : 0;
+      post("fit:" + w + "," + f);
+    });
+  }
+  if (window.ResizeObserver) {
+    var fitObserver = new ResizeObserver(postFit);
+    if (document.documentElement) { fitObserver.observe(document.documentElement); }
+    document.addEventListener("DOMContentLoaded", function () {
+      if (document.body) { fitObserver.observe(document.body); }
+      postFit();
+    });
+    postFit();
+  } else {
+    document.addEventListener("DOMContentLoaded", postFit);
+  }
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" || e.keyCode === 27) {
       try { window.chrome.webview.postMessage("peek:close"); } catch (e) {}
@@ -953,6 +975,7 @@ void RefreshPanelOrBar(const wchar_t* which);
 void OnBarCommand(const std::wstring& message);
 void ApplyFitZoom();
 void FitPageWidth();
+void FitToWidth(int width, int fontHundredths);
 void SetHaloCursor(int edges);
 std::vector<POINT> VisibleShapePoints(int left, int top, int width, int height, int radius);
 std::vector<POINT> OffsetShape(const std::vector<POINT>& points, int offset);
@@ -960,7 +983,6 @@ LRESULT CALLBACK HaloProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 void UpdateHaloOverlay();
 void ResetFit();
 void StartFit();
-void OnFitTimer();
 void DefaultPlacement(int width, int height, int* x, int* y);
 void ResizeIfCanonical(int layoutWidth, int layoutHeight);
 void FitAndPlace();

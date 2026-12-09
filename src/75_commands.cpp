@@ -120,57 +120,43 @@ void ApplyFitZoom() {
 // computed style of every ancestor is the expensive part, so an element that cannot beat the
 // widest one seen so far is dropped by its rectangle first (measured on a 24k element page:
 // 470 ms per pass down to 65 ms, same result).
+void FitToWidth(int width, int fontHundredths) {
+  if (g_showingBar || width <= 0) {
+    return;
+  }
+  if (fontHundredths > 100) {  // the page states its body font in hundredths of a px
+    g_bodyFont = fontHundredths / 100.0;
+  }
+  if (width > g_widestSeen) {
+    g_widestSeen = width;
+    ApplyFitZoom();
+  }
+}
+
 void FitPageWidth() {
   if (!g_webview || g_showingBar) {
     return;
   }
+  // One layout read. The ResizeObserver in the page sends the same number again whenever the
+  // content changes, so there is no need to walk every element (and resolve its ancestors' style)
+  // three times on a timer.
   g_webview->ExecuteScript(
       L"(function () {"
       L" var d = document.documentElement, b = document.body;"
-      L" var max = 0, all = document.querySelectorAll('*');"
-      L" for (var i = 0; i < all.length; i++) {"
-      L"   var el = all[i];"
-      L"   var r = el.getBoundingClientRect();"
-      L"   if (r.right <= max) { continue; }"  // cheaper than resolving styles for nothing
-      L"   var blocked = false;"
-      L"   for (var p = el.parentElement; p; p = p.parentElement) {"
-      L"     var s = getComputedStyle(p);"
-      L"     if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && p.scrollWidth > p.clientWidth + 1) {"
-      L"       blocked = true; break;"
-      L"     }"
-      L"   }"
-      L"   if (blocked) { continue; }"
-      L"   if (r.right > max) { max = r.right; }"
-      L" }"
-      L" return (d ? d.scrollWidth : 0) + ',' + (b ? b.scrollWidth : 0) + ',' + Math.round(max) + ','"
-      L"   + (b ? Math.round((parseFloat(getComputedStyle(b).fontSize) || 0) * 100) : 0); })()",
+      L" var w = Math.max(d ? d.scrollWidth : 0, b ? b.scrollWidth : 0);"
+      L" var f = b ? Math.round((parseFloat(getComputedStyle(b).fontSize) || 0) * 100) : 0;"
+      L" return w + ',' + f; })()",
       Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
           [](HRESULT result, LPCWSTR json) -> HRESULT {
             if (FAILED(result) || !json) {
               return S_OK;
             }
-            // The callback wraps a returned string in quotes: "145,145,418"
+            // The callback wraps a returned string in quotes: "145,1600"
             const wchar_t* start = *json == L'"' ? json + 1 : json;
             wchar_t* end = nullptr;
-            const int scroll = (int)std::wcstol(start, &end, 10);
-            const int body = (end && *end == L',') ? (int)std::wcstol(end + 1, &end, 10) : 0;
-            const int right = (end && *end == L',') ? (int)std::wcstol(end + 1, &end, 10) : 0;
+            const int width = (int)std::wcstol(start, &end, 10);
             const int fontHundredths = (end && *end == L',') ? (int)std::wcstol(end + 1, nullptr, 10) : 0;
-            if (fontHundredths > 100) {  // the page states its body font in hundredths of a px
-              g_bodyFont = fontHundredths / 100.0;
-            }
-
-            int width = scroll;
-            if (body > width) {
-              width = body;
-            }
-            if (right > width) {
-              width = right;
-            }
-            if (width > g_widestSeen) {
-              g_widestSeen = width;
-              ApplyFitZoom();
-            }
+            FitToWidth(width, fontHundredths);
             return S_OK;
           })
           .Get());
