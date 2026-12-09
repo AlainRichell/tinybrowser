@@ -359,10 +359,6 @@ extern double g_bodyFont;
 // Zoom a .to brought in. While it is set the fit keeps its hands off the page: a window restored
 // from a snapshot has to keep the zoom it was saved with, not the one its width would imply.
 extern int g_stateZoom;
-// The zoom the corner takes its size from: the fit for a fitted page, the saved zoom for a .to and
-// 1.0 for the bar. Moving the zoom by hand does not touch it, which is what keeps the curvature a
-// property of the window instead of a property of whatever the page is doing.
-extern double g_cornerZoom;
 // The render is mirrored on these axes; the input is mirrored in SendMouseTo, so the page behaves
 // exactly where it is seen. Both are per-window and travel in the .to.
 extern bool g_flipH;

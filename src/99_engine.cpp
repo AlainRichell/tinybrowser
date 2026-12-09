@@ -158,7 +158,6 @@ void AttachWebView() {
               // El zoom que tenia la pagina antes de recrear el motor: el ajuste lo recalcula
               // igual, pero si se habia cambiado a mano no se pierde.
               g_controller->put_ZoomFactor(g_restoreZoom);
-              g_cornerZoom = g_restoreZoom;
               ApplyPageCorner();
               g_restoreZoom = 1.0;
             }

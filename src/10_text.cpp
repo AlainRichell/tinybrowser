@@ -210,13 +210,9 @@ int CornerRadiusPx() {
 // corner at the fit is what the window looked like before; from there on the compositor keeps it
 // where it is, so a manual zoom changes the page and not the outline.
 int VisibleCornerRadiusPx() {
-  const int radius = CornerRadiusPx();
-  if (radius <= 0) {
-    return 0;
-  }
-  const double zoom = g_cornerZoom > 0.0 ? g_cornerZoom : 1.0;
-  const int visible = (int)std::lround(radius * zoom);
-  return visible < 0 ? 0 : visible;
+  // The rounding is the one the configuration set, scaled by DPI only: the page's zoom (the fit,
+  // a .to or a hand-set factor) changes what is inside the window, never the window's outline.
+  return CornerRadiusPx();
 }
 
 // The corner is a superellipse, not a quarter of a circle: |x/a|^n + |y/b|^n = 1. Its curvature

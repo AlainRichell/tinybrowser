@@ -289,10 +289,9 @@ void StartFit() {
   if (g_stateZoom > 0) {
     // Restored from a .to: the zoom in the file is the whole point, so the page is not measured.
     // It holds while the window is resized too, and the fit takes over again the next time an
-    // address is opened. The corner takes the same zoom, which is the one the snapshot had.
+    // address is opened. The corner keeps its configured rounding.
     if (g_controller) {
-      g_cornerZoom = g_stateZoom / 1000.0;
-      g_controller->put_ZoomFactor(g_cornerZoom);
+      g_controller->put_ZoomFactor(g_stateZoom / 1000.0);
       ApplyPageCorner();
     }
     return;

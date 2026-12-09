@@ -44,7 +44,6 @@ ULONGLONG g_ctrlClickTick = 0;
 std::wstring g_pagePanel;
 bool g_hiddenByW = false;
 bool g_closing = false;
-double g_cornerZoom = 1.0;
 bool g_flipH = false;
 bool g_flipV = false;
 bool g_flipApplied = false;

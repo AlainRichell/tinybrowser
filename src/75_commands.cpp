@@ -106,9 +106,6 @@ void ApplyFitZoom() {
     }
   }
   zoom = zoom < kMinZoom ? kMinZoom : (zoom > kMaxZoom ? kMaxZoom : zoom);
-  // The corner follows the fit, not every later zoom: this is the size the window had before the
-  // compositor took the outline over.
-  g_cornerZoom = zoom;
   g_controller->put_ZoomFactor(zoom);
   ApplyPageCorner();
 }

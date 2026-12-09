@@ -102,7 +102,6 @@ void ShowBar() {
   ResetFit();
   ResizeIfCanonical(kBarWidth, kBarHeight);
   if (g_controller) {
-    g_cornerZoom = 1.0;
     g_controller->put_ZoomFactor(1.0);  // the bar page is sized for the raw window
     ApplyPageCorner();
   }
@@ -122,7 +121,6 @@ void Navigate(const std::wstring& target) {
   g_showingBar = false;
   g_barReady = false;
   g_stateZoom = 0;  // a page that is opened is fitted; only a .to says otherwise
-  g_cornerZoom = 1.0;  // the page starts at its raw size and the fit brings the corner down with it
   ResetFit();
   SetPageZoomControl(true);
   ResizeIfCanonical(kWidth, kHeight);  // a page needs the room
