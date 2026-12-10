@@ -21,15 +21,42 @@ void LoadSettings() {
   if (!path[0]) {
     return;
   }
-  g_blockOverlap = GetPrivateProfileIntW(kSettingsSection, L"NoOverlap", 0, path) != 0;
-  g_pushOthers = GetPrivateProfileIntW(kSettingsSection, L"PushOthers", 0, path) != 0;
-  g_trayOnly = GetPrivateProfileIntW(kSettingsSection, L"TrayOnly", 1, path) != 0;
-  g_stripStays = GetPrivateProfileIntW(kSettingsSection, L"StripStays", 1, path) != 0;
-  g_stripCloseWindow = GetPrivateProfileIntW(kSettingsSection, L"StripCloseWindow", 0, path) != 0;
+  // Defaults, as the per-key reads had them; the section below overrides what is actually in the
+  // file. One section read instead of one file parse per key: this runs on every start and on
+  // every settings change another copy makes.
+  g_blockOverlap = false;
+  g_pushOthers = false;
+  g_trayOnly = true;
+  g_stripStays = true;
+  g_stripCloseWindow = false;
+  int range = 5;
+  wchar_t section[4096] = {};
+  if (GetPrivateProfileSectionW(kSettingsSection, section, ARRAYSIZE(section), path) != 0) {
+    for (const wchar_t* at = section; *at; at += std::wcslen(at) + 1) {
+      const std::wstring line(at);
+      const size_t equals = line.find(L'=');
+      if (equals == std::wstring::npos) {
+        continue;
+      }
+      const wchar_t* value = line.c_str() + equals + 1;
+      if (_wcsicmp(line.c_str(), L"NoOverlap") == 0) {
+        g_blockOverlap = std::wcstol(value, nullptr, 10) != 0;
+      } else if (_wcsicmp(line.c_str(), L"PushOthers") == 0) {
+        g_pushOthers = std::wcstol(value, nullptr, 10) != 0;
+      } else if (_wcsicmp(line.c_str(), L"TrayOnly") == 0) {
+        g_trayOnly = std::wcstol(value, nullptr, 10) != 0;
+      } else if (_wcsicmp(line.c_str(), L"StripStays") == 0) {
+        g_stripStays = std::wcstol(value, nullptr, 10) != 0;
+      } else if (_wcsicmp(line.c_str(), L"StripCloseWindow") == 0) {
+        g_stripCloseWindow = std::wcstol(value, nullptr, 10) != 0;
+      } else if (_wcsicmp(line.c_str(), L"KeyRange") == 0) {
+        range = (int)std::wcstol(value, nullptr, 10);
+      }
+    }
+  }
   // A window that opened a snapshot keeps the margin that .to brought: the file answers for the
   // app, and this window already has its own answer.
   if (!g_keyRangeLocal) {
-    const int range = GetPrivateProfileIntW(kSettingsSection, L"KeyRange", 5, path);
     g_keyRange = range < 0 ? 0 : (range > kKeyRangeMax ? kKeyRangeMax : range);
   }
 }
