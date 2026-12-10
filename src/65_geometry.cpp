@@ -613,8 +613,10 @@ bool PushNeighbours(const RECT& target) {
     Neighbour& neighbour = g_neighbours[index[i]];
     if (SameRect(neighbour.rect, pending[i])) continue;
     neighbour.rect = pending[i];  // the snapshot follows, so the next step starts from the truth
+    // Each neighbour lives in its own process: without the async flag this call blocks the drag
+    // until that process handles the move. Posted, every step returns at once.
     SetWindowPos(neighbour.window, nullptr, pending[i].left, pending[i].top, 0, 0,
-                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
   }
   return true;
 }
