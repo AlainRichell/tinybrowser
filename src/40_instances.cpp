@@ -17,6 +17,20 @@ bool HideInstance(bool force) {
     g_controller->put_IsVisible(FALSE);
   }
   ShowWindow(g_window, SW_HIDE);
+  // A window nobody sees keeps its timers and scripts alive; suspending the engine stops them
+  // until the window comes back. The answer is asynchronous: it only marks what Resume must undo.
+  if (g_webview) {
+    ComPtr<ICoreWebView2_3> webview3;
+    if (SUCCEEDED(g_webview.As(&webview3)) && webview3) {
+      webview3->TrySuspend(
+          Callback<ICoreWebView2TrySuspendCompletedHandler>(
+              [](HRESULT result, BOOL suspended) -> HRESULT {
+                g_suspended = SUCCEEDED(result) && suspended;
+                return S_OK;
+              })
+              .Get());
+    }
+  }
   return true;
 }
 
@@ -46,6 +60,13 @@ void ShowInstance(bool focus) {
       g_controller->put_Bounds(bounds);
       g_engineBounds = bounds;
       g_engineBoundsValid = true;
+    }
+    if (g_suspended) {
+      ComPtr<ICoreWebView2_3> webview3;
+      if (SUCCEEDED(g_webview.As(&webview3)) && webview3) {
+        webview3->Resume();
+      }
+      g_suspended = false;
     }
     g_controller->put_IsVisible(TRUE);
   }

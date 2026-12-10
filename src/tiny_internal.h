@@ -350,6 +350,7 @@ extern std::wstring g_pagePanel;
 // Ctrl+Alt+W hid this copy, so the next press brings it back instead of hiding another one. Each
 // copy keeps its own answer and the chord owner asks for it; nothing is shared between processes.
 extern bool g_hiddenByW;
+extern bool g_suspended;
 // This window is on its way out. From the press that closes it until the process ends nothing else is
 // obeyed: Close() pumps the message queue, so a command dispatched in the middle of the teardown would
 // re-enter a window that is being taken apart.

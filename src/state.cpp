@@ -43,6 +43,7 @@ bool g_ctrlClickArmed = false;
 ULONGLONG g_ctrlClickTick = 0;
 std::wstring g_pagePanel;
 bool g_hiddenByW = false;
+bool g_suspended = false;
 bool g_closing = false;
 bool g_flipH = false;
 bool g_flipV = false;
