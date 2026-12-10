@@ -457,6 +457,11 @@ void ApplyStripField(bool visible) {
   g_stripWebview->ExecuteScript(script, nullptr);
 }
 
+// Last size handed to the strip engine. The strip is repositioned on every step of the owner's
+// drag, but its own document only needs a relayout when the size really changes.
+static int g_stripBoundsWidth = -1;
+static int g_stripBoundsHeight = -1;
+
 // Centred on the window, one gap above its top edge -- or below it when the screen has no room up
 // there. The owner goes as the window to insert after, so the strip travels with its window in the
 // z-order instead of being left behind when the window comes forward.
@@ -505,9 +510,11 @@ void PlaceStrip() {
     }
   }
   SetWindowPos(g_stripWindow, g_stripOwner, left, top, width, height, SWP_NOACTIVATE);
-  if (g_stripController) {
+  if (g_stripController && (width != g_stripBoundsWidth || height != g_stripBoundsHeight)) {
     RECT bounds = {0, 0, width, height};
     g_stripController->put_Bounds(bounds);
+    g_stripBoundsWidth = width;
+    g_stripBoundsHeight = height;
   }
 }
 
@@ -646,6 +653,8 @@ void DestroyStrip() {
   g_stripRoot.Reset();
   g_stripTarget.Reset();
   g_stripDevice.Reset();
+  g_stripBoundsWidth = -1;
+  g_stripBoundsHeight = -1;
   if (g_stripWindow) {
     DestroyWindow(g_stripWindow);
     g_stripWindow = nullptr;
