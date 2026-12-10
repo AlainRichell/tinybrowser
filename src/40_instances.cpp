@@ -271,16 +271,13 @@ bool WeOwnTheChord() {
 
 void CollectInstances() {
   g_instances.clear();
-  EnumWindows(
-      [](HWND window, LPARAM) -> BOOL {
-        wchar_t name[64] = {};
-        if (GetClassNameW(window, name, 64) <= 0 || std::wcscmp(name, kWindowClass) != 0) {
-          return TRUE;
-        }
-        g_instances.push_back(window);
-        return TRUE;
-      },
-      0);
+  // The class is what defines an instance, and the system already indexes the top-level windows by
+  // it: walking the class chain skips the rest of the desktop, which is where the old EnumWindows
+  // spent its time. Hidden windows are included, as before.
+  for (HWND window = FindWindowExW(nullptr, nullptr, kWindowClass, nullptr); window;
+       window = FindWindowExW(nullptr, window, kWindowClass, nullptr)) {
+    g_instances.push_back(window);
+  }
 }
 
 // Whether Ctrl+Alt+A may still hide a copy. This window answers from its own flag; any other one
