@@ -68,17 +68,16 @@ std::vector<POINT> VisibleShapePoints(int left, int top, int width, int height, 
     points.push_back({left, top + height});
     return points;
   }
-  const double exponent = 2.0 / kCornerExponent;
   constexpr int steps = 48;
   points.reserve(4 * (steps + 1));
   auto arc = [&](double centreX, double centreY, double from, double to) {
     for (int i = 0; i <= steps; ++i) {
       const double angle = from + (to - from) * i / steps;
-      const double c = std::cos(angle);
-      const double s = std::sin(angle);
-      const double x = centreX + radius * (c < 0 ? -1 : 1) * std::pow(std::fabs(c), exponent);
-      const double y = centreY + radius * (s < 0 ? -1 : 1) * std::pow(std::fabs(s), exponent);
-      points.push_back({static_cast<LONG>(std::lround(x)), static_cast<LONG>(std::lround(y))});
+      double ux = 0.0;
+      double uy = 0.0;
+      SuperellipseUnit(angle, &ux, &uy);
+      points.push_back({static_cast<LONG>(std::lround(centreX + radius * ux)),
+                        static_cast<LONG>(std::lround(centreY + radius * uy))});
     }
   };
   constexpr double pi = 3.14159265358979323846;

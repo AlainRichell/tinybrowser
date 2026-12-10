@@ -868,6 +868,7 @@ int CornerRadiusPx();
 int CornerRadiusPx(UINT dpi);
 int VisibleCornerRadiusPx();
 int VisibleCornerRadiusPx(UINT dpi);
+void SuperellipseUnit(double angle, double* x, double* y);
 void ApplyPageCorner();
 void UpdateBarScript(bool openSetup, bool openSettings, bool openCommands);
 void ShowBar();

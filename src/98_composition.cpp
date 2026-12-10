@@ -147,15 +147,14 @@ void WindowOutlinePoints(std::vector<D2D1_POINT_2F>* points, float width, float 
   }
   const int steps = 48;
   const double half = 3.14159265358979323846 / 2.0;
-  const double power = 2.0 / kCornerExponent;
   auto arc = [&](double centreX, double centreY, double dx, double dy, double from, double to) {
     for (int i = 0; i <= steps; ++i) {
       const double angle = from + (to - from) * i / steps;
-      const double c = (std::max)(0.0, std::cos(angle));
-      const double s = (std::max)(0.0, std::sin(angle));
-      points->push_back(D2D1::Point2F(
-          (float)(centreX + dx * radius * std::pow(c, power)),
-          (float)(centreY + dy * radius * std::pow(s, power))));
+      double ux = 0.0;
+      double uy = 0.0;
+      SuperellipseUnit(angle, &ux, &uy);
+      points->push_back(D2D1::Point2F((float)(centreX + dx * radius * ux),
+                                     (float)(centreY + dy * radius * uy)));
     }
   };
   arc(radius, radius, -1, -1, 0, half);

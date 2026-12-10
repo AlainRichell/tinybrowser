@@ -222,6 +222,16 @@ int VisibleCornerRadiusPx() {
   return CornerRadiusPx();
 }
 
+// One point of the unit superellipse at this angle. The halo region and the compositor clip are
+// built from the same formula, so the two shapes cannot drift apart.
+void SuperellipseUnit(double angle, double* x, double* y) {
+  const double c = std::cos(angle);
+  const double s = std::sin(angle);
+  const double power = 2.0 / kCornerExponent;
+  *x = (c < 0.0 ? -1.0 : 1.0) * std::pow(std::fabs(c), power);
+  *y = (s < 0.0 ? -1.0 : 1.0) * std::pow(std::fabs(s), power);
+}
+
 // The corner is a superellipse, not a quarter of a circle: |x/a|^n + |y/b|^n = 1. Its curvature
 // falls to zero where it meets the straight edge, so the corner and the side read as one continuous
 // curve instead of an arc that starts at full curvature and leaves a seam -- the "squircle" Apple's
