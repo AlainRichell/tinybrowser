@@ -39,6 +39,75 @@ void UpdateBarScript(bool openSetup, bool openSettings, bool openCommands) {
   g_webview->ExecuteScript(js.c_str(), nullptr);
 }
 
+// The bar document, with every %TOKEN% resolved in one sweep: the template is 15 KB and the old
+// path scanned the whole thing once per token, nineteen times, before the engine parsed it. Each
+// value replaces every occurrence of its token, as ReplaceToken did.
+static std::wstring BuildBarHtml(const std::wstring& url, bool openSetup, bool openSettings,
+                                 bool openCommands) {
+  const std::wstring disabled = url.empty() ? L" disabled" : L"";
+  const std::wstring checked = L" checked";
+  const std::wstring none;
+  wchar_t rangeValue[8] = {};
+  wsprintfW(rangeValue, L"%d", g_keyRange);
+  wchar_t corners[8] = {};
+  wsprintfW(corners, L"%d", g_cornerRadius);
+  const SetupInfo setup = DescribeSetup();
+  const bool desktop = FileExists(DesktopShortcutPath());
+  const std::vector<std::pair<const wchar_t*, std::wstring>> values = {
+      {L"%URL%", EscapeAttribute(url)},
+      {L"%DISABLED%", disabled},
+      {L"%CHECKED_OVERLAP%", g_blockOverlap ? checked : none},
+      {L"%CHECKED_NOHIDE%", g_noHide ? checked : none},
+      {L"%CHECKED_PUSH%", g_pushOthers ? checked : none},
+      {L"%CHECKED_TRAY%", g_trayOnly ? checked : none},
+      {L"%CHECKED_STAYS%", g_stripStays ? checked : none},
+      {L"%CHECKED_STRIPCLOSE%", g_stripCloseWindow ? checked : none},
+      {L"%KEY_RANGE%", rangeValue},
+      {L"%CORNER_RADIUS%", corners},
+      {L"%CONTAINER_BRAND%", ContainerBrand()},
+      {L"%CONTAINER_OPTIONS%", ContainerOptions()},
+      {L"%PUSH_DISABLED%", g_blockOverlap ? none : disabled},
+      {L"%SETUP_HIDDEN%", openSetup ? none : std::wstring(L" hidden")},
+      {L"%SETTINGS_HIDDEN%", openSettings ? none : std::wstring(L" hidden")},
+      {L"%COMMANDS_HIDDEN%", openCommands ? none : std::wstring(L" hidden")},
+      {L"%SETUP_ACTION%", setup.action},
+      {L"%SETUP_STATUS%", setup.note},
+      {L"%SETUP_REMOVE_DISABLED%", setup.installed ? none : disabled},
+      {L"%DESKTOP_CHECKED%", desktop ? checked : none},
+      {L"%DESKTOP_DISABLED%", setup.installed ? none : disabled},
+  };
+  std::size_t growth = 0;
+  for (const auto& entry : values) {
+    growth += entry.second.size();
+  }
+  std::wstring html;
+  html.reserve(std::wcslen(kBarTemplate) + growth + 64);
+  const wchar_t* at = kBarTemplate;
+  while (*at) {
+    const wchar_t* open = std::wcschr(at, L'%');
+    if (!open) {
+      html.append(at);
+      break;
+    }
+    html.append(at, open - at);
+    bool matched = false;
+    for (const auto& entry : values) {
+      const std::size_t length = std::wcslen(entry.first);
+      if (std::wcsncmp(open, entry.first, length) == 0) {
+        html += entry.second;
+        at = open + length;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      html += L'%';
+      at = open + 1;
+    }
+  }
+  return html;
+}
+
 void ShowBar() {
   if (!g_webview) {
     return;
@@ -52,49 +121,7 @@ void ShowBar() {
   if (g_barReady) {
     UpdateBarScript(openSetup, openSettings, openCommands);
   } else {
-    std::wstring html(kBarTemplate);
-    const size_t at = html.find(L"%URL%");
-    if (at != std::wstring::npos) {
-      html.replace(at, 5, EscapeAttribute(g_url));
-    }
-    // Nothing to go back to, reload or duplicate until a page has been loaded: those buttons say so
-    // instead of doing nothing or, worse, reloading the bar itself into a blank window.
-    const std::wstring disabled = g_url.empty() ? L" disabled" : L"";
-    for (size_t slot = html.find(L"%DISABLED%"); slot != std::wstring::npos;
-         slot = html.find(L"%DISABLED%", slot)) {
-      html.replace(slot, 10, disabled);
-      slot += disabled.size();  // every button has its own placeholder, not just the first
-    }
-    ReplaceToken(&html, L"%CHECKED_OVERLAP%", g_blockOverlap ? L" checked" : L"");
-    ReplaceToken(&html, L"%CHECKED_NOHIDE%", g_noHide ? L" checked" : L"");
-    ReplaceToken(&html, L"%CHECKED_PUSH%", g_pushOthers ? L" checked" : L"");
-    ReplaceToken(&html, L"%CHECKED_TRAY%", g_trayOnly ? L" checked" : L"");
-    ReplaceToken(&html, L"%CHECKED_STAYS%", g_stripStays ? L" checked" : L"");
-    ReplaceToken(&html, L"%CHECKED_STRIPCLOSE%", g_stripCloseWindow ? L" checked" : L"");
-    wchar_t rangeValue[8] = {};
-    wsprintfW(rangeValue, L"%d", g_keyRange);
-    ReplaceToken(&html, L"%KEY_RANGE%", rangeValue);
-    wchar_t corners[8] = {};
-    wsprintfW(corners, L"%d", g_cornerRadius);
-    ReplaceToken(&html, L"%CORNER_RADIUS%", corners);
-    // Which container this window is in: the brand line says it with a dot, and the options panel
-    // lists the ones the machine already knows.
-    ReplaceToken(&html, L"%CONTAINER_BRAND%", ContainerBrand());
-    ReplaceToken(&html, L"%CONTAINER_OPTIONS%", ContainerOptions());
-    // Pushing without the rule above it makes no sense, so it is disabled in place, not hidden.
-    ReplaceToken(&html, L"%PUSH_DISABLED%", g_blockOverlap ? L"" : L" disabled");
-    // The setup panel speaks about the machine, not about this window, so every bar reads the same
-    // answer: which button it offers, whether the copy is there and whether the icon exists.
-    const SetupInfo setup = DescribeSetup();
-    ReplaceToken(&html, L"%SETUP_HIDDEN%", openSetup ? L"" : L" hidden");
-    // Opened from the strip, which has no room for a panel: the bar comes up with it already open.
-    ReplaceToken(&html, L"%SETTINGS_HIDDEN%", openSettings ? L"" : L" hidden");
-    ReplaceToken(&html, L"%COMMANDS_HIDDEN%", openCommands ? L"" : L" hidden");
-    ReplaceToken(&html, L"%SETUP_ACTION%", setup.action);
-    ReplaceToken(&html, L"%SETUP_STATUS%", setup.note);
-    ReplaceToken(&html, L"%SETUP_REMOVE_DISABLED%", setup.installed ? L"" : L" disabled");
-    ReplaceToken(&html, L"%DESKTOP_CHECKED%", FileExists(DesktopShortcutPath()) ? L" checked" : L"");
-    ReplaceToken(&html, L"%DESKTOP_DISABLED%", setup.installed ? L"" : L" disabled");
+    const std::wstring html = BuildBarHtml(g_url, openSetup, openSettings, openCommands);
     g_webview->NavigateToString(html.c_str());
     g_barReady = false;
   }
