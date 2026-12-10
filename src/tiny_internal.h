@@ -109,6 +109,7 @@ constexpr UINT kHotkeyMessage = WM_APP + 1;
 constexpr UINT kCommandHideAll = 10;
 constexpr UINT kCommandShowAll = 11;
 constexpr UINT kCommandSettings = 12;  // a switch changed in another copy
+constexpr UINT_PTR kCornerTimer = 5;  // one-shot: one corner rebuild per frame while the slider moves
 constexpr UINT kPickTimer = 8;         // keeps the pipette's bulb on the colour under the tip
 constexpr UINT kCommandPick = 13;      // the eyedropper was clicked
 constexpr UINT kCommandPickCancel = 14;  // ... or given up

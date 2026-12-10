@@ -62,6 +62,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         if (--g_topmostRetries <= 0) {
           KillTimer(window, kTopmostTimer);
         }
+      } else if (wparam == kCornerTimer) {
+        KillTimer(window, kCornerTimer);
+        ApplyPageCorner();
       } else if (wparam == kResizeTimer) {
         KillTimer(window, kResizeTimer);
         if (g_controller) {

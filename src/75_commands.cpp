@@ -30,7 +30,8 @@ void OnBarCommand(const std::wstring& message) {
     case L'R': {
       const long pixels = std::wcstol(message.c_str() + 1, nullptr, 10);
       g_cornerRadius = (int)(pixels < 0 ? 0 : (pixels > kCornerMax ? kCornerMax : pixels));
-      ApplyPageCorner();
+      // The slider posts on every step; the shape only needs the last value of the frame.
+      SetTimer(g_window, kCornerTimer, 16, nullptr);
       break;
     }
     case L'Q': SetStripStays(message.size() > 1 && message[1] == L'1'); break;
