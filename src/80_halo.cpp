@@ -36,7 +36,18 @@ struct HaloShape {
   UINT dpi = 0;
   bool valid = false;
 };
-HaloShape g_haloShape;
+struct HaloShape g_haloShape;
+
+// Last frame the overlay was actually moved and shaped for: window rect, pin, z-order neighbour
+// and corner size. The overlay is refreshed on every window position event, and most of those
+// (ApplyPageCorner, ShowBar, the topmost timer) leave all of it unchanged.
+static bool g_haloFrameValid = false;
+static bool g_haloFramePinned = false;
+static HWND g_haloFrameAbove = nullptr;
+static int g_haloFrameWidth = 0;
+static int g_haloFrameHeight = 0;
+static int g_haloFrameRadius = 0;
+static int g_haloFrameHalo = 0;
 
 // The visible shape as a polygon, in the coordinates of the window that asks for it. The compositor
 // clips the engine's visual to the same superellipse, so the overlay's inner edge and the visible
@@ -179,6 +190,7 @@ void UpdateHaloOverlay() {
   const bool visible =
       IsWindowVisible(g_window) && !IsIconic(g_window) && !g_closing && !g_pass;
   if (!visible) {
+    g_haloFrameValid = false;
     if (g_haloWindow) {
       ShowWindow(g_haloWindow, SW_HIDE);
     }
@@ -219,6 +231,11 @@ void UpdateHaloOverlay() {
   HWND above = GetWindow(g_window, GW_HWNDPREV);
   if (above == g_haloWindow) {
     above = GetWindow(g_haloWindow, GW_HWNDPREV);
+  }
+  if (g_haloFrameValid && g_haloFramePinned == g_pinned && g_haloFrameAbove == above &&
+      g_haloFrameWidth == width && g_haloFrameHeight == height && g_haloFrameRadius == radius &&
+      g_haloFrameHalo == halo && g_haloWindow && IsWindowVisible(g_haloWindow)) {
+    return;
   }
   HWND insertAfter = HWND_TOP;
   if (g_pinned) {
@@ -264,6 +281,7 @@ void UpdateHaloOverlay() {
     if (!shaped) {
       // Without the ring the window would cover the page and eat its clicks: better no band at all.
       g_haloShape.valid = false;
+      g_haloFrameValid = false;
       ShowWindow(g_haloWindow, SW_HIDE);
       return;
     }
@@ -272,6 +290,13 @@ void UpdateHaloOverlay() {
   if (!IsWindowVisible(g_haloWindow)) {
     ShowWindow(g_haloWindow, SW_SHOWNOACTIVATE);
   }
+  g_haloFrameValid = true;
+  g_haloFramePinned = g_pinned;
+  g_haloFrameAbove = above;
+  g_haloFrameWidth = width;
+  g_haloFrameHeight = height;
+  g_haloFrameRadius = radius;
+  g_haloFrameHalo = halo;
 }
 
 
