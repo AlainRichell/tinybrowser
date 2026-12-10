@@ -152,6 +152,7 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
       g_dragActive = false;
       g_dragMoves = false;
       g_resizeEdge[0] = 0;
+      UpdateHaloOverlay();  // the gesture is over: the band comes back for the final rectangle
       return 1;
     }
   }

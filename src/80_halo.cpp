@@ -195,6 +195,15 @@ void UpdateHaloOverlay() {
     }
     return;
   }
+  if (g_dragActive) {
+    // The band is invisible (alpha 1) and the press already owns the cursor: while the window is
+    // dragged or resized it is parked instead of being moved and reshaped on every step.
+    g_haloFrameValid = false;
+    if (g_haloWindow && IsWindowVisible(g_haloWindow)) {
+      ShowWindow(g_haloWindow, SW_HIDE);
+    }
+    return;
+  }
   if (!g_haloWindow) {
     WNDCLASSEXW windowClass = {};
     windowClass.cbSize = sizeof(windowClass);
