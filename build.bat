@@ -38,19 +38,42 @@ if errorlevel 1 (
   exit /b 1
 )
 
-set "SOURCES=%ROOT%tinybrowser.cpp"
-for %%f in ("%ROOT%src\*.cpp") do set "SOURCES=!SOURCES! %%~f"
+rem Only the sources whose object is missing or older than the source or the shared headers are
+rem compiled again. The header check is what makes a header edit reach every module.
+set "HEADER=%ROOT%src\tiny_internal.h"
+set "VERSION=%ROOT%tinyversion.h"
+set "CHANGED="
+for /f "usebackq delims=" %%f in (`powershell -NoProfile -Command "$stamp=(Get-Item '%HEADER%','%VERSION%' | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum; Get-ChildItem '%ROOT%src\*.cpp' | Where-Object { $o=Join-Path '%ROOT%obj' ($_.BaseName + '.obj'); -not (Test-Path $o) -or (Get-Item $o).LastWriteTimeUtc -lt $_.LastWriteTimeUtc -or (Get-Item $o).LastWriteTimeUtc -lt $stamp } | ForEach-Object { $_.FullName }"`) do set "CHANGED=!CHANGED! "%%f""
+set "MAINOBJ=%ROOT%obj\tinybrowser.obj"
+if not exist "!MAINOBJ!" set "CHANGED=!CHANGED! "%ROOT%tinybrowser.cpp""
+if exist "!MAINOBJ!" (
+  for %%h in ("%HEADER%" "%VERSION%") do (
+    for %%o in ("!MAINOBJ!") do if "%%~th" GTR "%%~to" set "CHANGED=!CHANGED! "%ROOT%tinybrowser.cpp""
+  )
+)
 
-cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /GL /I"%ROOT%." /I"%ROOT%sdk\include" ^
-   /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" ^
-   !SOURCES! /Fe:"%ROOT%tinybrowser.exe" /Fo:"%ROOT%obj\\" ^
-   /link /LTCG /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
-   "%ROOT%obj\tinybrowser.res" ^
+if defined CHANGED (
+  cl /nologo /c /MP /std:c++17 /O2 /MT /EHsc /W4 /GL /I"%ROOT%." /I"%ROOT%sdk\include" ^
+     /I"%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" ^
+     !CHANGED! /Fo:"%ROOT%obj\\"
+  if errorlevel 1 (
+    echo Fallo la compilacion.
+    exit /b 1
+  )
+) else (
+  echo Nada que compilar.
+)
+
+set "OBJECTS="
+for %%f in ("%ROOT%obj\*.obj") do set "OBJECTS=!OBJECTS! "%%f""
+
+link /nologo /LTCG /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /INCREMENTAL:NO ^
+   /OUT:"%ROOT%tinybrowser.exe" !OBJECTS! "%ROOT%obj\tinybrowser.res" ^
    "%ROOT%sdk\x64\WebView2LoaderStatic.lib" ^
    ole32.lib oleaut32.lib user32.lib gdi32.lib shell32.lib shlwapi.lib version.lib advapi32.lib ^
    comdlg32.lib d3d11.lib dcomp.lib d2d1.lib windowsapp.lib CoreMessaging.lib runtimeobject.lib
 if errorlevel 1 (
-  echo Fallo la compilacion.
+  echo Fallo el enlace.
   exit /b 1
 )
 
