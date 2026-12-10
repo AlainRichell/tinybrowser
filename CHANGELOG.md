@@ -1,5 +1,38 @@
 # Novedades
 
+## 1.2.0 - 2026-12-10
+
+Pasada de rendimiento completa sobre la arquitectura del `BREAKING CHANGE` (21 unidades de
+traducción): la misma funcionalidad, con cada camino caliente medido antes y después. Sin funciones
+nuevas ni cambios de uso.
+
+- **La ventana oculta dejó de consumir CPU.** `HideInstance` suspende el motor de WebView2
+  (`TrySuspend`) después de ocultarlo y `ShowInstance` lo reanuda: con todas las ventanas ocultas, el
+  uso pasa de **94,2 % de un núcleo a 0,18 %**.
+- **La barra se refresca en sitio**: el documento se arma con una sola pasada de tokens (19 barridos
+  de 15 KB → 1), y el estado de instalación, los contenedores, el atajo del escritorio y el clip se
+  cachean. El refresco baja de **75,5 ms a 1,41 ms**.
+- **El fit lo dispara la página**: un `ResizeObserver` en el documento postea el ancho real en vez de
+  que el host recorra el DOM con tres pasadas de timers. Abrir pasa de **313,7 ms a 57,1 ms**, y una
+  página que crece, de **1,52 s a 0,66 s**.
+- **El halo y el clip** salen de una sola fórmula de la superelipse; el halo no se mueve ni
+  reconstruye si el rectángulo, el pin y el radio no cambiaron, y durante el arrastre la banda se
+  aparta (se paga una vez al empezar y otra al soltar). El hit-test lee el DPI una vez y desenrolla
+  las potencias: **~45 ns por movimiento**.
+- **Las instancias se buscan por clase** (`FindWindowExW`) en vez de recorrer todo el escritorio:
+  **171–177 µs por llamada → ~4 µs**, en 11 sitios (`Ctrl+Alt+A`, duplicar, contenedores).
+- **El empuje de vecinos** usa `SWP_ASYNCWINDOWPOS` y no bloquea el arrastre mientras la otra ventana
+  está ocupada.
+- **La tira flotante** re-layouta su documento solo cuando cambia de tamaño; **las opciones** y **cada
+  slot del `.to`** se leen de una sola pasada del ini (7 lecturas → 1 y 15–17 → 1).
+- **El slider de esquinas** reconstruye la forma una vez por frame (`kCornerTimer`, 16 ms) y no una
+  vez por evento `input`.
+- **El build** compila en paralelo y solo lo cambiado: **86,3 s → 22,6 s** limpio y **76,4 s → 9,1 s**
+  sin cambios.
+- **Las esquinas** quedan fijas al radio configurado: el zoom de la página ya no las escala
+  (`g_cornerZoom` eliminado).
+- La versión sube a **1.2.0**.
+
 ## 1.1.40 - 2026-12-09
 
 - **El cursor del gotero es ahora un gotero de pixel art**, en el estilo de la familia Graphen: una
