@@ -57,12 +57,18 @@ bool InsideWindow(POINT point) {
 // visible shape. Near the curve the first-order distance to the implicit equation is accurate, and
 // the halo is only a handful of pixels wide.
 double CornerDistance(int x, int y, int centreX, int centreY, int radius, bool* inside) {
+  static_assert(kCornerExponent == 5.0, "CornerDistance unrolls the exponent as five");
   const double ax = std::fabs(static_cast<double>(x - centreX)) / radius;
   const double ay = std::fabs(static_cast<double>(y - centreY)) / radius;
-  const double q = std::pow(ax, kCornerExponent) + std::pow(ay, kCornerExponent);
+  // pow(ax, 5) and pow(ax, 4) unrolled: this runs on every mouse move over the window.
+  const double ax2 = ax * ax;
+  const double ay2 = ay * ay;
+  const double ax4 = ax2 * ax2;
+  const double ay4 = ay2 * ay2;
+  const double q = ax4 * ax + ay4 * ay;
   *inside = q <= 1.0;
-  const double gx = std::pow(ax, kCornerExponent - 1.0);
-  const double gy = std::pow(ay, kCornerExponent - 1.0);
+  const double gx = ax4;
+  const double gy = ay4;
   const double gradient = kCornerExponent / radius * std::sqrt(gx * gx + gy * gy);
   return gradient < 1e-9 ? 1e9 : std::fabs(q - 1.0) / gradient;
 }
@@ -119,9 +125,9 @@ int HaloEdgesAt(POINT point) {
   const bool outTop = y < 0;
   const bool outBottom = y >= height;
   const bool outside = outLeft || outRight || outTop || outBottom;
-  const int radius = VisibleCornerRadiusPx();
   // One DPI read per move instead of one per scale: the hook asks this on every mouse move.
   const UINT dpi = WindowDpi(g_window);
+  const int radius = VisibleCornerRadiusPx(dpi);
   const int halo = ScaleForDpi(kHalo, dpi);
   const int inner = ScaleForDpi(kHaloInner, dpi);
   const int grab = ScaleForDpi(kCornerGrab, dpi);

@@ -181,7 +181,7 @@ constexpr int kBarCornerMax = 10;
 int ScaleForDpi(int value, UINT dpi);
 UINT WindowDpi(HWND window);
 
-int CornerRadiusPx() {
+int CornerRadiusPx(UINT dpi) {
   if (!g_window || g_cornerRadius <= 0) {
     return 0;
   }
@@ -192,7 +192,6 @@ int CornerRadiusPx() {
   const int width = client.right - client.left;
   const int height = client.bottom - client.top;
   const int shortest = width < height ? width : height;
-  const UINT dpi = WindowDpi(g_window);
   // A fixed size, not a share of the window: resizing it no longer grows or shrinks the corner.
   int radius = ScaleForDpi(g_cornerRadius, dpi);
   const int most = shortest / 2;
@@ -206,12 +205,20 @@ int CornerRadiusPx() {
   return radius;
 }
 
+int CornerRadiusPx() {
+  return g_window ? CornerRadiusPx(WindowDpi(g_window)) : 0;
+}
+
 // The curve the window actually shows. A page that has been fitted is scaled down, and the same
 // corner at the fit is what the window looked like before; from there on the compositor keeps it
 // where it is, so a manual zoom changes the page and not the outline.
-int VisibleCornerRadiusPx() {
+int VisibleCornerRadiusPx(UINT dpi) {
   // The rounding is the one the configuration set, scaled by DPI only: the page's zoom (the fit,
   // a .to or a hand-set factor) changes what is inside the window, never the window's outline.
+  return CornerRadiusPx(dpi);
+}
+
+int VisibleCornerRadiusPx() {
   return CornerRadiusPx();
 }
 
