@@ -183,6 +183,7 @@ extern std::vector<COLORREF> g_keyColours;
 extern std::wstring g_pendingTarget;
 extern bool g_pendingSet;
 extern double g_restoreZoom;
+extern double g_pageZoom;  // the factor the engine already has; 0 means "unknown"
 // Each colour costs a handful of filter primitives and the script travels to the page as one string:
 // past this many the filter stops being cheap, and a page never needs more.
 constexpr size_t kKeyColourMax = 12;
@@ -326,6 +327,9 @@ extern ULONGLONG g_linkStamp;
 // A save in progress asks every peer for its state; the answers land here, with the stamp that
 // orders them the way the windows were linked.
 extern std::vector<std::pair<ULONGLONG, std::wstring>> g_linkReplies;
+// Every peer that answered the ask, linked or not: an unlinked copy answers "0" and counts too,
+// otherwise the asker keeps waiting for a reply that already arrived.
+extern int g_linkReplyCount;
 extern bool g_collectingLinks;
 extern wchar_t g_resizeEdge[3];
 extern POINT g_lastMove;
@@ -974,6 +978,7 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam);
 void MoveBy(long dx, long dy);
 void RefreshPanelOrBar(const wchar_t* which);
 void OnBarCommand(const std::wstring& message);
+void ApplyZoomFactor(double zoom);
 void ApplyFitZoom();
 void FitPageWidth();
 void FitToWidth(int width, int fontHundredths);

@@ -157,8 +157,7 @@ void AttachWebView() {
             if (g_restoreZoom > 0.0 && g_controller) {
               // El zoom que tenia la pagina antes de recrear el motor: el ajuste lo recalcula
               // igual, pero si se habia cambiado a mano no se pierde.
-              g_controller->put_ZoomFactor(g_restoreZoom);
-              ApplyPageCorner();
+              ApplyZoomFactor(g_restoreZoom);
               g_restoreZoom = 1.0;
             }
             return S_OK;
@@ -261,6 +260,7 @@ void CreateWebView() {
                             PostMessageW(g_window, WM_CLOSE, 0, 0);
                             return S_OK;
                           }
+                          g_pageZoom = 0.0;  // a new engine starts at its own factor
                           AttachWebView();
                           return S_OK;
                         });

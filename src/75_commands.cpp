@@ -81,6 +81,16 @@ void OnBarCommand(const std::wstring& message) {
 // depend on the current zoom, so measuring it settles after one pass; pages that widen
 // as they load need a couple more, hence the repeated passes and the widest-seen value.
 
+// Every zoom write goes through here: the fit re-applies its factor on each resize settle, and
+// sending a number the engine already has only makes WebView2 re-lay out the page for it.
+void ApplyZoomFactor(double zoom) {
+  if (!g_controller || zoom == g_pageZoom) {
+    return;
+  }
+  g_controller->put_ZoomFactor(zoom);
+  g_pageZoom = zoom;
+}
+
 void ApplyFitZoom() {
   RECT client = {};
   const UINT dpi = WindowDpi(g_window);
@@ -107,8 +117,9 @@ void ApplyFitZoom() {
     }
   }
   zoom = zoom < kMinZoom ? kMinZoom : (zoom > kMaxZoom ? kMaxZoom : zoom);
-  g_controller->put_ZoomFactor(zoom);
-  ApplyPageCorner();
+  // The corner does not depend on the zoom: the clip and the band were refreshed by the resize that
+  // got us here, and the page's rounded base is the configured radius, not the scale.
+  ApplyZoomFactor(zoom);
 }
 
 // Widest content that has to fit: the document scroll widths plus the right edge of every

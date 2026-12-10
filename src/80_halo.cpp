@@ -324,8 +324,9 @@ void StartFit() {
     // It holds while the window is resized too, and the fit takes over again the next time an
     // address is opened. The corner keeps its configured rounding.
     if (g_controller) {
-      g_controller->put_ZoomFactor(g_stateZoom / 1000.0);
-      ApplyPageCorner();
+      // Only the factor: the resize refreshed the clip and the band, and the corner is the
+      // configured radius, not something the zoom moves.
+      ApplyZoomFactor(g_stateZoom / 1000.0);
     }
     return;
   }

@@ -4,6 +4,15 @@ setlocal enabledelayedexpansion
 set "ROOT=%~dp0"
 set "VCVARS=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 
+rem Nothing changed since the last build: the exe is newer than every input, so skip even vcvars,
+rem the resource compiler and the link.
+powershell -NoProfile -Command "$exe=Get-Item '%ROOT%tinybrowser.exe' -ErrorAction SilentlyContinue; if(-not $exe){exit 1}; $newer=Get-ChildItem '%ROOT%*.cpp','%ROOT%*.h','%ROOT%*.rc','%ROOT%*.ico','%ROOT%src\*.cpp','%ROOT%src\*.h','%ROOT%build.bat','%ROOT%sdk\x64\WebView2LoaderStatic.lib' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -gt $exe.LastWriteTimeUtc }; if($newer){exit 1} else {exit 0}"
+if errorlevel 1 goto :build
+echo Nada que compilar ni enlazar.
+for %%f in ("%ROOT%tinybrowser.exe") do echo Listo: %%~ff  (%%~zf bytes)
+exit /b 0
+:build
+
 if not exist "%VCVARS%" (
   set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
   set "VS="

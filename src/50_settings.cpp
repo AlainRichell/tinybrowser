@@ -290,19 +290,33 @@ void MigrateContainersOnce() {
 }
 
 // The options panel and the bar rebuild the list on every refresh; the file only changes when a
-// container is remembered or the startup migration writes it.
+// container is remembered or the startup migration writes it. Another copy writes the same file,
+// so the cache is keyed by the file's last write and not only by this process's own writes.
 static std::vector<std::wstring> g_containersCache;
 static bool g_containersValid = false;
+static bool g_containersHadFile = false;
+static ULARGE_INTEGER g_containersStamp = {};
 
 static void InvalidateContainers() { g_containersValid = false; }
 
 std::vector<std::wstring> ReadContainers() {
-  if (g_containersValid) {
+  const std::wstring path = ContainersPath();
+  bool hasFile = false;
+  ULARGE_INTEGER stamp = {};
+  if (!path.empty()) {
+    WIN32_FILE_ATTRIBUTE_DATA file = {};
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &file)) {
+      hasFile = true;
+      stamp.LowPart = file.ftLastWriteTime.dwLowDateTime;
+      stamp.HighPart = file.ftLastWriteTime.dwHighDateTime;
+    }
+  }
+  if (g_containersValid && hasFile == g_containersHadFile &&
+      (!hasFile || stamp.QuadPart == g_containersStamp.QuadPart)) {
     return g_containersCache;
   }
   std::vector<std::wstring> names;
-  const std::wstring path = ContainersPath();
-  if (!path.empty()) {
+  if (hasFile) {
     wchar_t section[8192] = {};
     const DWORD copied =
         GetPrivateProfileSectionW(kContainersSection, section, ARRAYSIZE(section), path.c_str());
@@ -325,6 +339,8 @@ std::vector<std::wstring> ReadContainers() {
   }
   g_containersCache = names;
   g_containersValid = true;
+  g_containersHadFile = hasFile;
+  g_containersStamp = stamp;
   return names;
 }
 

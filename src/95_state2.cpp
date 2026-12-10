@@ -100,12 +100,15 @@ bool CollectLinkedStates(std::vector<std::wstring>* bodies) {
     }
   }
   g_linkReplies.clear();
+  g_linkReplyCount = 0;
   g_collectingLinks = true;
   for (HWND peer : peers) {
     PostMessageW(peer, kAskLinkState, (WPARAM)g_window, 0);
   }
   const ULONGLONG deadline = GetTickCount64() + 700;
-  while ((int)g_linkReplies.size() < (int)peers.size() && GetTickCount64() < deadline) {
+  // Every peer answers, linked or not: a "0" is an answer too. Counting only the linked ones made
+  // this wait out the whole deadline whenever any copy was unlinked, with the UI thread asleep.
+  while (g_linkReplyCount < (int)peers.size() && GetTickCount64() < deadline) {
     MSG message = {};
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // lets the sent answers land here
     Sleep(2);

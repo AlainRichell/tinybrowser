@@ -340,10 +340,10 @@ void UpdateWindowClip() {
   const double scale = (double)WindowDpi(g_window) / 96.0;
   const float width = (float)((client.right - client.left) / scale);
   const float height = (float)((client.bottom - client.top) / scale);
-  g_wincomp.webView.Size({width, height});
   LayoutStartSkeleton(width, height);
   const int radiusPx = VisibleCornerRadiusPx();
   if (radiusPx <= 0 || !g_wincomp.d2dFactory) {
+    g_wincomp.webView.Size({width, height});
     g_wincomp.webView.Clip(nullptr);
     g_wincomp.clip = nullptr;
     g_wincomp.pathGeometry = nullptr;
@@ -363,6 +363,10 @@ void UpdateWindowClip() {
       radius == g_wincomp.clipRadius) {
     UpdateLinkRing();
     return;
+  }
+  // The zoom calls this at every step; the visual only needs a new size when it really changed.
+  if (!g_wincomp.clip || width != g_wincomp.clipWidth || height != g_wincomp.clipHeight) {
+    g_wincomp.webView.Size({width, height});
   }
   winrt::com_ptr<ID2D1PathGeometry> geometry;
   if (FAILED(g_wincomp.d2dFactory->CreatePathGeometry(geometry.put()))) {

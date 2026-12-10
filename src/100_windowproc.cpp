@@ -144,6 +144,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         const wchar_t* text = static_cast<const wchar_t*>(copy->lpData);
         const size_t length = copy->cbData / sizeof(wchar_t);
         const std::wstring payload(text, wcsnlen(text, length));
+        ++g_linkReplyCount;  // a "0" is an answer too: the asker can stop waiting for it
         if (!payload.empty() && payload[0] == L'1') {
           const size_t first = payload.find(L'\n');
           const size_t second =

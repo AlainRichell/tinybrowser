@@ -31,26 +31,15 @@ bool HotkeyChordPressed(UINT key) {
 
 // With several windows on screen a shortcut has to mean the one you are using. With a single
 // window it keeps working from anywhere, which is how it behaved before clones existed.
-int g_instanceCount = 0;
-
 bool HotkeysApplyHere() {
   const HWND front = GetForegroundWindow();
   if (front && (front == g_window || IsChild(g_window, front))) {
     return true;
   }
-  g_instanceCount = 0;
-  EnumWindows(
-      [](HWND window, LPARAM) -> BOOL {
-        wchar_t name[64] = {};
-        if (GetClassNameW(window, name, 64) > 0 && std::wcscmp(name, kWindowClass) == 0) {
-          if (++g_instanceCount > 1) {
-            return FALSE;  // two is all we need to know
-          }
-        }
-        return TRUE;
-      },
-      0);
-  return g_instanceCount <= 1;
+  // This runs inside the low-level keyboard hook, which sees every key of the session: the class
+  // walk is the one CollectInstances already uses, not an EnumWindows over the whole desktop.
+  CollectInstances();
+  return g_instances.size() <= 1;
 }
 
 bool BarIsAbove() {

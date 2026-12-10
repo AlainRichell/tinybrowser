@@ -129,8 +129,8 @@ void ShowBar() {
   ResetFit();
   ResizeIfCanonical(kBarWidth, kBarHeight);
   if (g_controller) {
-    g_controller->put_ZoomFactor(1.0);  // the bar page is sized for the raw window
-    ApplyPageCorner();
+    ApplyZoomFactor(1.0);  // the bar page is sized for the raw window
+    ApplyPageCorner();     // a new document: its rounded base goes with it
   }
   SetPageZoomControl(false);
   HideStartSkeleton();  // el bar no es una pagina: no hay esqueleto que esperar
