@@ -53,15 +53,74 @@ bool ReadStateSection(const std::wstring& path, const wchar_t* section, TinyStat
   if (!state || path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
     return false;
   }
-  wchar_t url[2048] = {};
-  if (!GetPrivateProfileStringW(section, L"Url", L"", url, ARRAYSIZE(url), path.c_str())) {
+  // One section read instead of one file parse per key: a .to asks for fifteen of them per slot, and
+  // ReadStates repeats this for every slot of the file.
+  wchar_t sectionText[8192] = {};
+  if (GetPrivateProfileSectionW(section, sectionText, ARRAYSIZE(sectionText), path.c_str()) == 0) {
     return false;  // no such section: not one of ours
   }
+  std::wstring url;
+  std::wstring colours;
+  std::wstring container;
+  int left = 0;
+  int top = 0;
+  int width = 0;
+  int height = 0;
+  int keyed = 0;
+  int keyColour = 0;
+  int range = kKeyRangeMax + 1;
+  int zoom = 0;
+  int pinned = (int)(UINT)-1;
+  int radius = (int)(UINT)-1;
+  int noHide = (int)(UINT)-1;
+  int alpha = (int)(UINT)-1;
+  int pass = (int)(UINT)-1;
+  int flip = 0;
+  for (const wchar_t* at = sectionText; *at; at += std::wcslen(at) + 1) {
+    const std::wstring line(at);
+    const size_t equals = line.find(L'=');
+    if (equals == std::wstring::npos) {
+      continue;
+    }
+    const std::wstring key = line.substr(0, equals);
+    const std::wstring value = line.substr(equals + 1);
+    if (_wcsicmp(key.c_str(), L"Url") == 0) {
+      url = value;
+    } else if (_wcsicmp(key.c_str(), L"Left") == 0) {
+      left = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Top") == 0) {
+      top = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Width") == 0) {
+      width = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Height") == 0) {
+      height = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"KeyColours") == 0) {
+      colours = value;
+    } else if (_wcsicmp(key.c_str(), L"Keyed") == 0) {
+      keyed = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"KeyColour") == 0) {
+      keyColour = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"KeyRange") == 0) {
+      range = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Zoom") == 0) {
+      zoom = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Pinned") == 0) {
+      pinned = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Radius") == 0) {
+      radius = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"NoHide") == 0) {
+      noHide = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Alpha") == 0) {
+      alpha = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Pass") == 0) {
+      pass = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Flip") == 0) {
+      flip = (int)std::wcstol(value.c_str(), nullptr, 10);
+    } else if (_wcsicmp(key.c_str(), L"Container") == 0) {
+      container = value;
+    }
+  }
   state->url = url;
-  const int left = (int)GetPrivateProfileIntW(section, L"Left", 0, path.c_str());
-  const int top = (int)GetPrivateProfileIntW(section, L"Top", 0, path.c_str());
-  const int width = (int)GetPrivateProfileIntW(section, L"Width", 0, path.c_str());
-  const int height = (int)GetPrivateProfileIntW(section, L"Height", 0, path.c_str());
   state->hasRect = width >= kMinWidth && height >= kMinHeight;
   if (state->hasRect) {
     state->rect.left = left;
@@ -69,43 +128,29 @@ bool ReadStateSection(const std::wstring& path, const wchar_t* section, TinyStat
     state->rect.right = left + width;
     state->rect.bottom = top + height;
   }
-  wchar_t colours[512] = {};
-  GetPrivateProfileStringW(section, L"KeyColours", L"", colours, ARRAYSIZE(colours), path.c_str());
-  ParseColourList(colours, &state->keyColours);
-  if (state->keyColours.empty() &&
-      GetPrivateProfileIntW(section, L"Keyed", 0, path.c_str()) != 0) {
+  ParseColourList(colours.c_str(), &state->keyColours);
+  if (state->keyColours.empty() && keyed != 0) {
     // Saved before the list existed: one colour, and nothing else.
-    state->keyColours.push_back(
-        (COLORREF)GetPrivateProfileIntW(section, L"KeyColour", 0, path.c_str()));
+    state->keyColours.push_back((COLORREF)keyColour);
   }
-  const int range = (int)GetPrivateProfileIntW(section, L"KeyRange", kKeyRangeMax + 1, path.c_str());
   state->keyRange = range <= kKeyRangeMax ? range : -1;
   // Wider than the fit's own limits on purpose: Ctrl+wheel can zoom a page past 100 %, and a state
   // that cannot remember that would come back looking nothing like it was saved.
-  const int zoom = (int)GetPrivateProfileIntW(section, L"Zoom", 0, path.c_str());
   if (zoom >= 50 && zoom <= 5000) {
     state->zoom = zoom;
   }
   // Older snapshots say nothing about the pin: they open pinned, which was the only behaviour then.
-  const int pinned = (int)GetPrivateProfileIntW(section, L"Pinned", (UINT)-1, path.c_str());
   state->pinned = (pinned == 0 || pinned == 1) ? pinned : -1;
   // Older snapshots say nothing about the corners: the window opens with the rectangle it had.
-  const int radius = (int)GetPrivateProfileIntW(section, L"Radius", (UINT)-1, path.c_str());
   state->radius = (radius >= 0 && radius <= kCornerMax) ? radius : -1;
   // Older snapshots say nothing about hiding: the window keeps its own answer.
-  const int noHide = (int)GetPrivateProfileIntW(section, L"NoHide", (UINT)-1, path.c_str());
   state->noHide = (noHide == 0 || noHide == 1) ? noHide : -1;
   // Older snapshots say nothing about the ghost: the window keeps its fade and its mouse.
-  const int alpha = (int)GetPrivateProfileIntW(section, L"Alpha", (UINT)-1, path.c_str());
   state->alpha = (alpha >= 20 && alpha <= 100) ? alpha : -1;
-  const int pass = (int)GetPrivateProfileIntW(section, L"Pass", (UINT)-1, path.c_str());
   state->pass = (pass == 0 || pass == 1) ? pass : -1;
-  const int flip = (int)GetPrivateProfileIntW(section, L"Flip", 0, path.c_str());
   state->flip = (flip >= 0 && flip <= 3) ? flip : 0;
   // A snapshot without Container was taken before containers existed, which is the Default profile. A
   // name a folder would reject is folded the way the panel folds what the user types.
-  wchar_t container[128] = {};
-  GetPrivateProfileStringW(section, L"Container", L"", container, ARRAYSIZE(container), path.c_str());
   state->container = SanitiseContainerName(container);
   return !state->url.empty();
 }
