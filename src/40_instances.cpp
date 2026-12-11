@@ -173,6 +173,7 @@ void HandleHotkey(UINT id, LPARAM data) {
     if (g_controller) {
       g_controller->get_ZoomFactor(&g_restoreZoom);
       g_restoreZoomSet = true;
+      g_restoreZoomFromState = false;  // the fit's factor: it must not become a frozen zoom
       g_pendingTarget = g_url;
       g_pendingSet = true;
       g_documents = 0;

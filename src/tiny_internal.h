@@ -185,6 +185,8 @@ extern bool g_pendingSet;
 extern double g_restoreZoom;
 extern double g_pageZoom;  // the factor the engine already has; 0 means "unknown"
 extern bool g_restoreZoomSet;  // a .to or a container left a zoom to put back
+extern bool g_restoreZoomFromState;  // ... and it is a .to's zoom, not a container switch's
+extern bool g_stateZoomOnce;  // the .to's zoom applies to its own document only
 // Each colour costs a handful of filter primitives and the script travels to the page as one string:
 // past this many the filter stops being cheap, and a page never needs more.
 constexpr size_t kKeyColourMax = 12;

@@ -66,6 +66,8 @@ bool g_pendingSet = false;     // ... y si hay algo pendiente (la barra es un pe
 double g_restoreZoom = 1.0;    // ... y el zoom que tenia la pagina
 double g_pageZoom = 0.0;       // 0 = unknown: the next write always reaches the engine
 bool g_restoreZoomSet = false; // 1.0 is the default, not a zoom to restore
+bool g_restoreZoomFromState = false;
+bool g_stateZoomOnce = false;
 COLORREF g_pickPreview = CLR_INVALID;  // colour shown in the pipette's bulb
 POINT g_pickAt = {};          // where the eyedropper was clicked
 bool g_blockOverlap = false;  // option: a window never ends up on top of another one

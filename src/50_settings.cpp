@@ -385,7 +385,7 @@ COLORREF ContainerColour(const std::wstring& name) {
 // instead of the menu pretending the window is in Default.
 std::wstring ContainerOptions() {
   std::wstring html = L"<option value=\"\">Default</option>";
-  const std::vector<std::wstring> names = ReadContainers();
+  const std::vector<std::wstring>& names = ReadContainers();
   bool listed = g_container.empty();
   for (const std::wstring& name : names) {
     const bool here = SameContainer(name, g_container);

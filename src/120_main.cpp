@@ -129,6 +129,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
           g_hasPlacedRect = true;
         }
         g_stateZoom = state.zoom;
+        g_stateZoomOnce = true;
         g_keyColours = state.keyColours;
         // The window is created in the container the file carries, so the engine it starts with is
         // already that profile and nothing has to be reloaded afterwards.

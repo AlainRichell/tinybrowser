@@ -146,15 +146,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         const std::wstring payload(text, wcsnlen(text, length));
         if (g_collectingLinks) {
           ++g_linkReplyCount;  // a "0" is an answer too; a late one from an older round is not
-        }
-        if (!payload.empty() && payload[0] == L'1') {
-          const size_t first = payload.find(L'\n');
-          const size_t second =
-              first == std::wstring::npos ? std::wstring::npos : payload.find(L'\n', first + 1);
-          if (second != std::wstring::npos) {
-            const ULONGLONG stamp = std::wcstoull(payload.substr(first + 1, second - first - 1).c_str(),
-                                                  nullptr, 10);
-            g_linkReplies.push_back({stamp, payload.substr(second + 1)});
+          if (!payload.empty() && payload[0] == L'1') {
+            const size_t first = payload.find(L'\n');
+            const size_t second =
+                first == std::wstring::npos ? std::wstring::npos : payload.find(L'\n', first + 1);
+            if (second != std::wstring::npos) {
+              const ULONGLONG stamp =
+                  std::wcstoull(payload.substr(first + 1, second - first - 1).c_str(), nullptr, 10);
+              g_linkReplies.push_back({stamp, payload.substr(second + 1)});
+            }
           }
         }
         return TRUE;

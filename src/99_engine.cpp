@@ -165,6 +165,13 @@ void AttachWebView() {
               // A new document means the panel that lived in the old one is gone with it.
               g_pagePanel.clear();
             }
+            // The zoom a .to froze is the one of the document it opened: the next one measures
+            // itself and fits again (a link, a redirect or a POST do not go through Navigate).
+            if (g_stateZoomOnce) {
+              g_stateZoomOnce = false;
+            } else if (g_stateZoom > 0) {
+              g_stateZoom = 0;
+            }
             RunColourKey();  // un documento nuevo empieza sin filtro
             ApplyPageCorner();  // ... y sin esquinas: el recorte vive en el documento
             StartFit();
@@ -172,11 +179,14 @@ void AttachWebView() {
               // Solo cuando algo quedo pendiente: el 1.0 por defecto escribia encima del ajuste
               // que StartFit acababa de aplicar en cada navegacion.
               ApplyZoomFactor(g_restoreZoom);
-              if (g_restoreZoom != 1.0) {
-                g_stateZoom = (int)(g_restoreZoom * 1000.0 + 0.5);  // el zoom del .to manda
+              if (g_restoreZoomFromState) {
+                // Un .to congela su zoom (100 % incluido) para este documento; un cambio de
+                // contenedor conserva el factor pero deja el ajuste vivo.
+                g_stateZoom = (int)(g_restoreZoom * 1000.0 + 0.5);
               }
               g_restoreZoom = 1.0;
               g_restoreZoomSet = false;
+              g_restoreZoomFromState = false;
             }
             return S_OK;
           })

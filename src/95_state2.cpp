@@ -39,6 +39,7 @@ void ApplyState(const TinyState& state) {
     g_pendingSet = true;
     g_restoreZoom = state.zoom > 0 ? state.zoom / 1000.0 : 1.0;
     g_restoreZoomSet = true;
+    g_restoreZoomFromState = state.zoom > 0;
     g_documents = 0;
     TeardownEngine();
     ShowStartSkeleton();  // el teardown se llevo el arbol: la ventana se cubre otra vez
@@ -46,6 +47,7 @@ void ApplyState(const TinyState& state) {
   } else {
     Navigate(state.url);
     g_stateZoom = state.zoom;  // after Navigate, which clears it: this page keeps the zoom it had
+    g_stateZoomOnce = true;
   }
   if (state.hasRect) {
     const RECT rect = KeepOnDesktop(state.rect);
