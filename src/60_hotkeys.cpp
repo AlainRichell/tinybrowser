@@ -37,9 +37,16 @@ bool HotkeysApplyHere() {
     return true;
   }
   // This runs inside the low-level keyboard hook, which sees every key of the session: the class
-  // walk is the one CollectInstances already uses, not an EnumWindows over the whole desktop.
-  CollectInstances();
-  return g_instances.size() <= 1;
+  // walk is the one CollectInstances uses, but local and stopping at the second window, so the
+  // hook never rewrites the shared instance list another module may be walking.
+  int count = 0;
+  for (HWND window = FindWindowExW(nullptr, nullptr, kWindowClass, nullptr); window;
+       window = FindWindowExW(nullptr, window, kWindowClass, nullptr)) {
+    if (++count > 1) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool BarIsAbove() {

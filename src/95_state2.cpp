@@ -38,6 +38,7 @@ void ApplyState(const TinyState& state) {
     g_pendingTarget = state.url;
     g_pendingSet = true;
     g_restoreZoom = state.zoom > 0 ? state.zoom / 1000.0 : 1.0;
+    g_restoreZoomSet = true;
     g_documents = 0;
     TeardownEngine();
     ShowStartSkeleton();  // el teardown se llevo el arbol: la ventana se cubre otra vez

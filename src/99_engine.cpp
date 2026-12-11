@@ -43,6 +43,20 @@ void AttachWebView() {
   // background gets the dark one from the page script, which is what this used to be.
   SetEngineBackground(true);
   g_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+  // Ctrl+wheel inside the page changes the controller's factor behind the app's back: the shadow
+  // follows it, so a later fit is not skipped for a number the engine no longer has.
+  EventRegistrationToken zoomToken = {};
+  g_controller->add_ZoomFactorChanged(
+      Callback<ICoreWebView2ZoomFactorChangedEventHandler>(
+          [](ICoreWebView2Controller* sender, IUnknown*) -> HRESULT {
+            double zoom = 0.0;
+            if (sender && SUCCEEDED(sender->get_ZoomFactor(&zoom))) {
+              g_pageZoom = zoom;
+            }
+            return S_OK;
+          })
+          .Get(),
+      &zoomToken);
 
   EventRegistrationToken messageToken = {};
   g_webview->add_WebMessageReceived(
@@ -154,11 +168,15 @@ void AttachWebView() {
             RunColourKey();  // un documento nuevo empieza sin filtro
             ApplyPageCorner();  // ... y sin esquinas: el recorte vive en el documento
             StartFit();
-            if (g_restoreZoom > 0.0 && g_controller) {
-              // El zoom que tenia la pagina antes de recrear el motor: el ajuste lo recalcula
-              // igual, pero si se habia cambiado a mano no se pierde.
+            if (g_restoreZoomSet && g_controller) {
+              // Solo cuando algo quedo pendiente: el 1.0 por defecto escribia encima del ajuste
+              // que StartFit acababa de aplicar en cada navegacion.
               ApplyZoomFactor(g_restoreZoom);
+              if (g_restoreZoom != 1.0) {
+                g_stateZoom = (int)(g_restoreZoom * 1000.0 + 0.5);  // el zoom del .to manda
+              }
               g_restoreZoom = 1.0;
+              g_restoreZoomSet = false;
             }
             return S_OK;
           })

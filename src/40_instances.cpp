@@ -172,6 +172,7 @@ void HandleHotkey(UINT id, LPARAM data) {
     // from. Window, size and zoom stay; the page is reloaded by the new profile.
     if (g_controller) {
       g_controller->get_ZoomFactor(&g_restoreZoom);
+      g_restoreZoomSet = true;
       g_pendingTarget = g_url;
       g_pendingSet = true;
       g_documents = 0;

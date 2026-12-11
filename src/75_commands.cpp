@@ -99,7 +99,8 @@ void ApplyFitZoom() {
   const int target = (g_window && GetClientRect(g_window, &client))
                          ? UnscaleForDpi((int)(client.right - client.left), dpi)
                          : kWidth;
-  if (g_showingBar || g_widestSeen <= target || !g_controller) {
+  // A page restored from a .to keeps the zoom the file froze: the fit does not measure it.
+  if (g_showingBar || g_stateZoom > 0 || g_widestSeen <= target || !g_controller) {
     return;
   }
   double zoom = (double)target / (double)g_widestSeen;

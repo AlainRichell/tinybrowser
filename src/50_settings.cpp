@@ -299,8 +299,14 @@ static ULARGE_INTEGER g_containersStamp = {};
 
 static void InvalidateContainers() { g_containersValid = false; }
 
-std::vector<std::wstring> ReadContainers() {
-  const std::wstring path = ContainersPath();
+const std::vector<std::wstring>& ReadContainers() {
+  // The folder does not change while the process lives: resolving it again meant a
+  // GetEnvironmentVariableW and a CreateDirectoryW on every cache hit.
+  static std::wstring cachedPath;
+  if (cachedPath.empty()) {
+    cachedPath = ContainersPath();
+  }
+  const std::wstring& path = cachedPath;
   bool hasFile = false;
   ULARGE_INTEGER stamp = {};
   if (!path.empty()) {
@@ -337,11 +343,11 @@ std::vector<std::wstring> ReadContainers() {
       }
     }
   }
-  g_containersCache = names;
+  g_containersCache = std::move(names);
   g_containersValid = true;
   g_containersHadFile = hasFile;
   g_containersStamp = stamp;
-  return names;
+  return g_containersCache;
 }
 
 // The value is never read: the key is the name and the line order is the menu's order.

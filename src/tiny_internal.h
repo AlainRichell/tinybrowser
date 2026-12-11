@@ -184,6 +184,7 @@ extern std::wstring g_pendingTarget;
 extern bool g_pendingSet;
 extern double g_restoreZoom;
 extern double g_pageZoom;  // the factor the engine already has; 0 means "unknown"
+extern bool g_restoreZoomSet;  // a .to or a container left a zoom to put back
 // Each colour costs a handful of filter primitives and the script travels to the page as one string:
 // past this many the filter stops being cheap, and a page never needs more.
 constexpr size_t kKeyColourMax = 12;
@@ -909,7 +910,7 @@ std::wstring StartupFolder(bool createFolder);
 void AddContainersOnDisk(std::vector<std::wstring>* names);
 void CreateContainersFile(const std::wstring& path);
 void MigrateContainersOnce();
-std::vector<std::wstring> ReadContainers();
+const std::vector<std::wstring>& ReadContainers();
 void RememberContainer(const std::wstring& name);
 COLORREF ContainerColour(const std::wstring& name);
 std::wstring ContainerOptions();

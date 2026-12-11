@@ -159,7 +159,7 @@ void DestroyStrip();
 // is a property of the window, like the pin: no option row, no .ini switch, a field in the .to.
 std::wstring SanitiseContainerName(const std::wstring& text);
 bool SameContainer(const std::wstring& left, const std::wstring& right);
-std::vector<std::wstring> ReadContainers();
+const std::vector<std::wstring>& ReadContainers();
 std::wstring ContainerOptions();
 std::wstring ContainerBrand();
 std::wstring JsString(const std::wstring& text);  // the bar refreshes itself in place
