@@ -167,10 +167,18 @@ void AttachWebView() {
             }
             // The zoom a .to froze is the one of the document it opened: the next one measures
             // itself and fits again (a link, a redirect or a POST do not go through Navigate).
-            if (g_stateZoomOnce) {
-              g_stateZoomOnce = false;
-            } else if (g_stateZoom > 0) {
+            // A cancelled navigation (a download, an external scheme) is not a document: it does
+            // not spend the one-shot, and it drops the frozen zoom instead of applying it to the
+            // page still on screen. The engine's own about:blank is the exception.
+            if (cancelled && !blank) {
               g_stateZoom = 0;
+              g_stateZoomOnce = false;
+            } else if (!cancelled) {
+              if (g_stateZoomOnce) {
+                g_stateZoomOnce = false;
+              } else if (g_stateZoom > 0) {
+                g_stateZoom = 0;
+              }
             }
             RunColourKey();  // un documento nuevo empieza sin filtro
             ApplyPageCorner();  // ... y sin esquinas: el recorte vive en el documento

@@ -38,7 +38,7 @@ void ApplyState(const TinyState& state) {
     g_pendingTarget = state.url;
     g_pendingSet = true;
     g_restoreZoom = state.zoom > 0 ? state.zoom / 1000.0 : 1.0;
-    g_restoreZoomSet = true;
+    g_restoreZoomSet = state.zoom > 0;  // a .to without Zoom leaves the new engine to the fit
     g_restoreZoomFromState = state.zoom > 0;
     g_documents = 0;
     TeardownEngine();
@@ -105,13 +105,16 @@ bool CollectLinkedStates(std::vector<std::wstring>* bodies) {
   g_linkReplies.clear();
   g_linkReplyCount = 0;
   g_collectingLinks = true;
+  int expected = 0;
   for (HWND peer : peers) {
-    PostMessageW(peer, kAskLinkState, (WPARAM)g_window, 0);
+    if (PostMessageW(peer, kAskLinkState, (WPARAM)g_window, 0)) {
+      ++expected;  // a peer destroyed before the post never answers: do not wait for it
+    }
   }
   const ULONGLONG deadline = GetTickCount64() + 700;
   // Every peer answers, linked or not: a "0" is an answer too. Counting only the linked ones made
   // this wait out the whole deadline whenever any copy was unlinked, with the UI thread asleep.
-  while (g_linkReplyCount < (int)peers.size() && GetTickCount64() < deadline) {
+  while (g_linkReplyCount < expected && GetTickCount64() < deadline) {
     MSG message = {};
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);  // lets the sent answers land here
     Sleep(2);
