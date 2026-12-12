@@ -1,5 +1,17 @@
 # Novedades
 
+## 1.2.1 - 2026-12-11
+
+- **Las opciones se leen de verdad.** `LoadSettings` comparaba la línea entera del `.ini`
+  (`NoOverlap=1`) con el nombre de la clave, así que ningún valor entraba nunca: los seis
+  interruptores arrancaban en los de fábrica y `ShareSettings` devolvía las demás ventanas a ellos.
+  Ahora la clave se separa antes de comparar, y `SaveSettings` no escribe el `KeyRange` que trajo un
+  `.to`: ese margen es de la ventana, no de la app.
+- **Ocultar la ventana desarma el gotero.** `HideInstance` no llamaba `StopPicking`, así que una
+  ventana oculta seguía con la captura del ratón y el timer de 40 ms muestreando la pantalla, y al
+  volver el gotero aparecía armado sin que lo hubieras pedido.
+- La versión sube a **1.2.1**.
+
 ## 1.2.0 - 2026-12-10
 
 Pasada de rendimiento completa sobre la arquitectura del `BREAKING CHANGE` (21 unidades de
