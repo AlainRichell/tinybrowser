@@ -13,6 +13,7 @@ bool HideInstance(bool force) {
   if (!g_window || !IsWindowVisible(g_window)) {
     return false;
   }
+  StopPicking();  // the picker holds the capture: it cannot outlive the window being on screen
   if (g_controller) {
     g_controller->put_IsVisible(FALSE);
   }
