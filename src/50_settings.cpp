@@ -39,17 +39,18 @@ void LoadSettings() {
         continue;
       }
       const wchar_t* value = line.c_str() + equals + 1;
-      if (_wcsicmp(line.c_str(), L"NoOverlap") == 0) {
+      const std::wstring key = line.substr(0, equals);
+      if (_wcsicmp(key.c_str(), L"NoOverlap") == 0) {
         g_blockOverlap = std::wcstol(value, nullptr, 10) != 0;
-      } else if (_wcsicmp(line.c_str(), L"PushOthers") == 0) {
+      } else if (_wcsicmp(key.c_str(), L"PushOthers") == 0) {
         g_pushOthers = std::wcstol(value, nullptr, 10) != 0;
-      } else if (_wcsicmp(line.c_str(), L"TrayOnly") == 0) {
+      } else if (_wcsicmp(key.c_str(), L"TrayOnly") == 0) {
         g_trayOnly = std::wcstol(value, nullptr, 10) != 0;
-      } else if (_wcsicmp(line.c_str(), L"StripStays") == 0) {
+      } else if (_wcsicmp(key.c_str(), L"StripStays") == 0) {
         g_stripStays = std::wcstol(value, nullptr, 10) != 0;
-      } else if (_wcsicmp(line.c_str(), L"StripCloseWindow") == 0) {
+      } else if (_wcsicmp(key.c_str(), L"StripCloseWindow") == 0) {
         g_stripCloseWindow = std::wcstol(value, nullptr, 10) != 0;
-      } else if (_wcsicmp(line.c_str(), L"KeyRange") == 0) {
+      } else if (_wcsicmp(key.c_str(), L"KeyRange") == 0) {
         range = (int)std::wcstol(value, nullptr, 10);
       }
     }
@@ -78,8 +79,11 @@ void SaveSettings() {
   WritePrivateProfileStringW(kSettingsSection, L"StripStays", value, path);
   wsprintfW(value, L"%d", g_stripCloseWindow ? 1 : 0);
   WritePrivateProfileStringW(kSettingsSection, L"StripCloseWindow", value, path);
-  wsprintfW(value, L"%d", g_keyRange);
-  WritePrivateProfileStringW(kSettingsSection, L"KeyRange", value, path);
+  // A margin a .to brought is that window's, not the app's: it never becomes the app-wide value.
+  if (!g_keyRangeLocal) {
+    wsprintfW(value, L"%d", g_keyRange);
+    WritePrivateProfileStringW(kSettingsSection, L"KeyRange", value, path);
+  }
 }
 
 // A container is a WebView2 profile, and a profile is a folder: this reduces what the user types to
