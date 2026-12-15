@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.2.2 - 2026-12-15
+
+- **Mostrar una ventana recién oculta ya no deja la página congelada.** `TrySuspend` es
+  asíncrono: si la ventana se vuelve a mostrar antes de que termine, el callback dejaba el
+  motor suspendido con la página a la vista, el cursor se quedaba con la mano en toda la
+  ventana y los clics no entraban. Ahora al mostrar se consulta `IsSuspended` en el motor y se
+  llama `Resume` si hace falta, y el callback de `TrySuspend` reanuda solo si la ventana ya está
+  visible.
+- La versión sube a **1.2.2**.
+
 ## 1.2.1 - 2026-12-11
 
 - **Las opciones se leen de verdad.** `LoadSettings` comparaba la línea entera del `.ini`

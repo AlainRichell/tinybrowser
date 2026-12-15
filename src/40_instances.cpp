@@ -27,6 +27,15 @@ bool HideInstance(bool force) {
           Callback<ICoreWebView2TrySuspendCompletedHandler>(
               [](HRESULT result, BOOL suspended) -> HRESULT {
                 g_suspended = SUCCEEDED(result) && suspended;
+                // A show that raced the suspend leaves it landing on a visible window, where
+                // put_IsVisible(TRUE) does not undo it: the page stays frozen with a stale cursor.
+                if (g_suspended && g_window && IsWindowVisible(g_window) && g_webview) {
+                  ComPtr<ICoreWebView2_3> again;
+                  if (SUCCEEDED(g_webview.As(&again)) && again) {
+                    again->Resume();
+                  }
+                  g_suspended = false;
+                }
                 return S_OK;
               })
               .Get());
@@ -62,14 +71,16 @@ void ShowInstance(bool focus) {
       g_engineBounds = bounds;
       g_engineBoundsValid = true;
     }
-    if (g_suspended) {
-      ComPtr<ICoreWebView2_3> webview3;
-      if (SUCCEEDED(g_webview.As(&webview3)) && webview3) {
-        webview3->Resume();
-      }
-      g_suspended = false;
-    }
     g_controller->put_IsVisible(TRUE);
+    // Ask the engine, not a remembered flag: a TrySuspend still in flight has not reported yet
+    // and would otherwise leave the page suspended on screen.
+    ComPtr<ICoreWebView2_3> webview3;
+    BOOL suspended = FALSE;
+    if (g_webview && SUCCEEDED(g_webview.As(&webview3)) && webview3 &&
+        SUCCEEDED(webview3->get_IsSuspended(&suspended)) && suspended) {
+      webview3->Resume();
+    }
+    g_suspended = false;
   }
   if (!focus) {
     return;
