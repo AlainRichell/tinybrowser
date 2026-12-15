@@ -123,6 +123,9 @@ constexpr UINT kCommandContainer = 19;
 // The listener found this window still unused: come forward with a fresh start page and the caret in
 // the address field, which is what Ctrl+Alt+T gives when it has to open one.
 constexpr UINT kCommandReused = 21;
+// The press that starts a move or a resize is swallowed by the hook, so Windows never makes that
+// window the foreground one; the gesture asks for it explicitly or the per-window chords use another copy.
+constexpr UINT kCommandFocus = 29;
 // The window hid itself on WM_CLOSE and asks the loop to take the engines down: closing them from
 // inside WM_DESTROY is a synchronous, message-pumping call in a window that no longer exists.
 constexpr UINT kCommandClosed = 22;

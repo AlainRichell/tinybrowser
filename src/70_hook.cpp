@@ -146,6 +146,11 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
       g_dragActive = true;
       g_dragMoves = moves;
       EdgeChars(moves ? 0 : halo);
+      // The press is swallowed, so Windows does not activate the window: ask for the foreground from
+      // the message loop, or the next per-window chord lands on the copy that kept the focus.
+      if (GetForegroundWindow() != g_window) {
+        PostMessageW(g_window, kHotkeyMessage, kCommandFocus, 0);
+      }
       return 1;  // the page or the window behind never sees this press
     }
     if (wparam == WM_LBUTTONUP && g_dragActive) {

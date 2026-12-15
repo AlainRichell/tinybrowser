@@ -163,6 +163,10 @@ void HandleHotkey(UINT id, LPARAM data) {
     g_hiddenByW = HideInstance();
   } else if (id == kCommandShowOne) {
     ShowInstance(data != 0);
+  } else if (id == kCommandFocus) {
+    // A move or a resize asks to be foreground like a plain click would have made it: the per-window
+    // chords read the foreground, and the swallowed press never gave it to this window.
+    ShowInstance(true);
   } else if (id == kCommandReused) {
     // Ctrl+Alt+T found this window unused, so it is this window that answers the chord: it comes
     // forward and shows the same start page a window that has just been created shows, with the caret

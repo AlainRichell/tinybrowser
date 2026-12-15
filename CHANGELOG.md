@@ -1,5 +1,14 @@
 # Novedades
 
+## 1.2.3 - 2026-12-15
+
+- **Mover o redimensionar una ventana la deja en primer plano.** El press que arranca el gesto lo
+  traga el hook del ratón, así que Windows nunca activaba la ventana: al soltarla, `Ctrl+Alt+C` y
+  los demás atajos por ventana apuntaban a la otra copia de tiny. Ahora el gesto pide el primer
+  plano por un mensaje a la ventana, igual que un clic normal, y cubre también el redimensionado
+  desde el halo.
+- La versión sube a **1.2.3**.
+
 ## 1.2.2 - 2026-12-15
 
 - **Mostrar una ventana recién oculta ya no deja la página congelada.** `TrySuspend` es
