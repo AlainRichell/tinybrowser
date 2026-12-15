@@ -7,6 +7,12 @@
   los demás atajos por ventana apuntaban a la otra copia de tiny. Ahora el gesto pide el primer
   plano por un mensaje a la ventana, igual que un clic normal, y cubre también el redimensionado
   desde el halo.
+- **La carpeta que se abre desde el panel de descargas ya queda en primer plano.** `Ctrl+J` abre
+  el diálogo de descargas de WebView2; en el hosting por composición esa ventana pertenece al
+  proceso de tiny y no al del motor, así que al abrir la carpeta desde ahí Windows la dejaba
+  detrás de todo y sin foco. Ahora el clic sobre ese panel le entrega a Windows el permiso de
+  primer plano en el momento del clic, y la carpeta (o lo que se abra desde ahí) sale enfocada y
+  adelante, como con el hosting con ventana de la 1.1.22.
 - La versión sube a **1.2.3**.
 
 ## 1.2.2 - 2026-12-15

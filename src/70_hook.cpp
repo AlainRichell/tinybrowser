@@ -13,6 +13,21 @@ LRESULT CALLBACK LowLevelMouse(int code, WPARAM wparam, LPARAM lparam) {
     }
     const auto* mouse = reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
     const POINT point = mouse->pt;
+    // In composition hosting the downloads dialog is a window of this process, so the engine's
+    // browser process is not the foreground process and Explorer opens the folder or file behind
+    // everything. Hand the foreground right over at the click itself: a single grant made when
+    // the dialog opens is revoked by the user's very next input.
+    if (wparam == WM_LBUTTONDOWN || wparam == WM_LBUTTONUP) {
+      const HWND under = WindowFromPoint(point);
+      const HWND root = under ? GetAncestor(under, GA_ROOT) : nullptr;
+      wchar_t cls[64] = {};
+      DWORD pid = 0;
+      if (root && root != g_window && root != g_stripWindow &&
+          GetWindowThreadProcessId(root, &pid) && pid == GetCurrentProcessId() &&
+          GetClassNameW(root, cls, ARRAYSIZE(cls)) && lstrcmpW(cls, L"Chrome_WidgetWin_0") == 0) {
+        AllowSetForegroundWindow(ASFW_ANY);
+      }
+    }
     if (g_picking) {
       // The window holds the capture, so every click on the desktop arrives here: the press is the
       // colour, the right button (or Escape) gives up, and nothing reaches the app below.
