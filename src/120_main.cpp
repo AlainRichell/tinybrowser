@@ -261,6 +261,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   g_minimizeHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND,
                                    nullptr, OnMinimizeStart, 0, 0,
                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+  // Own process on purpose: the downloads dialog is a window of this process under composition
+  // hosting, and when WebView2 displaces it vertically its margins come out black.
+  g_dialogHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+                                 OnOwnWindowEvent, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
 
   // A window that opens with a page paints its block from the first frame, before WebView2 exists.
   if (startsOnPage) {
@@ -305,6 +309,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
   if (g_minimizeHook) {
     UnhookWinEvent(g_minimizeHook);
     g_minimizeHook = nullptr;
+  }
+  if (g_dialogHook) {
+    UnhookWinEvent(g_dialogHook);
+    g_dialogHook = nullptr;
   }
 
   // The window is gone, so the copies left are the whole app: one of them adopts the icon if this

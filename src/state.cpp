@@ -20,6 +20,7 @@ HHOOK g_keyboardHook = nullptr;
 HHOOK g_mouseHook = nullptr;
 HWINEVENTHOOK g_foregroundHook = nullptr;
 HWINEVENTHOOK g_minimizeHook = nullptr;
+HWINEVENTHOOK g_dialogHook = nullptr;
 ComPtr<ICoreWebView2CompositionController> g_composition;
 WinComposition g_wincomp;
 RECT g_engineBounds = {};

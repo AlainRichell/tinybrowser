@@ -268,6 +268,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         UnhookWinEvent(g_minimizeHook);
         g_minimizeHook = nullptr;
       }
+      if (g_dialogHook) {
+        UnhookWinEvent(g_dialogHook);
+        g_dialogHook = nullptr;
+      }
       if (g_chordOwner) {
         CloseHandle(g_chordOwner);  // frees the name so another copy can take the chord over
         g_chordOwner = nullptr;

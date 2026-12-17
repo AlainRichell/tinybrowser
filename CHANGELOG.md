@@ -1,5 +1,18 @@
 # Novedades
 
+## 1.2.5 - 2026-12-17
+
+- **El panel de descargas ya no muestra un cuadrado negro cuando la ventana es chica.** El menú de
+  `Ctrl+J` cuelga de la esquina superior derecha de la página; si la ventana está pegada a un borde
+  de la pantalla y el menú no entra, WebView2 lo corre hacia adentro para que entre en el monitor, y
+  en el hosting por composición ese movimiento deja los márgenes del diálogo negros y opacos (se ve
+  un rectángulo negro detrás del panel, a veces sólo en la parte que se salió). Ahora tiny escucha
+  cuándo ese diálogo aparece o se mueve en su propio proceso y, cada vez que queda corrido de su
+  anclaje vertical, lo oculta y lo vuelve a mostrar en el mismo instante (las dos llamadas van
+  seguidas, antes de que se pinte el cuadro siguiente): el rectángulo negro no llega a verse, los
+  márgenes quedan transparentes y el panel aparece a la velocidad de siempre.
+- La versión sube a **1.2.5**.
+
 ## 1.2.4 - 2026-12-17
 
 - **El borde de la silueta con color transparentado vuelve a quedar limpio.** Desde que el fondo de

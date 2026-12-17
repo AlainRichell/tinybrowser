@@ -249,6 +249,7 @@ extern HHOOK g_mouseHook;
 // on the bar brings it over this window, and this hook is what puts the window back on top.
 extern HWINEVENTHOOK g_foregroundHook;
 extern HWINEVENTHOOK g_minimizeHook;
+extern HWINEVENTHOOK g_dialogHook;
 extern int g_topmostRetries;
 // Composition hosting: the engine draws into this visual tree instead of a child HWND.
 // It is the only mode where a page can have per-pixel alpha, which is what lets a colour be made
@@ -949,6 +950,7 @@ void KeepOverBar();
 bool BringsTheBarForward(const wchar_t* name);
 void CALLBACK OnForegroundChanged(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD);
 void CALLBACK OnMinimizeStart(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD);
+void CALLBACK OnOwnWindowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD);
 LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wparam, LPARAM lparam);
 bool CornerCentre(int x, int y, int width, int height, int radius, int* centreX, int* centreY);
 HWND TopWindowAt(POINT point);

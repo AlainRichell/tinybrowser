@@ -217,3 +217,107 @@ void RefreshPanelOrBar(const wchar_t* which) {
   ShowBar();
 }
 
+// WebView2's downloads dialog in composition hosting is a Chrome_WidgetWin_0 owned by this window.
+// The engine's hidden controller windows are not visible and the strip and the halo are other
+// classes, so that class, the owner and the bubble's width are enough to tell it apart.
+static HWND g_dialogHost = nullptr;       // host being watched
+static HWND g_dialogHiding = nullptr;     // host whose HIDE event below is ours
+static HWND g_dialogShowing = nullptr;    // host whose SHOW event below is ours
+static HWND g_dialogFixedHost = nullptr;  // host already re-shown at this displaced rect
+static RECT g_dialogFixedRect = {};
+
+static bool IsDialogHost(HWND window) {
+  if (!window || !g_window || window == g_window) {
+    return false;
+  }
+  wchar_t name[64] = {};
+  if (!GetClassNameW(window, name, ARRAYSIZE(name)) || lstrcmpW(name, L"Chrome_WidgetWin_0") != 0) {
+    return false;
+  }
+  if (GetWindow(window, GW_OWNER) != g_window) {
+    return false;
+  }
+  RECT rect = {};
+  if (!GetWindowRect(window, &rect)) {
+    return false;
+  }
+  const UINT dpi = WindowDpi(window);
+  const int width = (int)(rect.right - rect.left);
+  const int expected = ScaleForDpi(388, dpi);
+  const int slack = ScaleForDpi(8, dpi);
+  return width >= expected - slack && width <= expected + slack &&
+         rect.bottom - rect.top >= ScaleForDpi(120, dpi);
+}
+
+// The bubble renders clean at its top anchor and when it only moves sideways. Any vertical
+// displacement -- WebView2 pulling it up at the bottom edge of the monitor, or a bottom corner
+// alignment -- leaves its margins opaque black until the host window is shown again. So every time
+// it appears or moves vertically off the anchor, the host is hidden and shown back to back in the
+// same event: both calls run before the next frame, the menu is already in place, and no black
+// state is ever composited.
+static bool AtDialogAnchor(HWND window, const RECT& rect) {
+  RECT owner = {};
+  if (!GetWindowRect(g_window, &owner)) {
+    return true;
+  }
+  const UINT dpi = WindowDpi(window);
+  const int anchorTop = owner.top - ScaleForDpi(4, dpi);
+  const int slack = ScaleForDpi(6, dpi);
+  return rect.top >= anchorTop - slack && rect.top <= anchorTop + slack;
+}
+
+void CALLBACK OnOwnWindowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child,
+                               DWORD, DWORD) {
+  if (g_closing || !g_window || !window || object != OBJID_WINDOW || child != CHILDID_SELF) {
+    return;
+  }
+  if (event == EVENT_OBJECT_HIDE) {
+    if (window == g_dialogHiding) {
+      g_dialogHiding = nullptr;  // the hide we asked for
+    } else if (window == g_dialogHost) {
+      g_dialogHost = nullptr;
+      if (g_dialogFixedHost == window) {
+        g_dialogFixedHost = nullptr;
+      }
+    }
+    return;
+  }
+  if (event == EVENT_OBJECT_DESTROY) {
+    if (g_dialogHiding == window) g_dialogHiding = nullptr;
+    if (g_dialogShowing == window) g_dialogShowing = nullptr;
+    if (g_dialogHost == window) g_dialogHost = nullptr;
+    if (g_dialogFixedHost == window) g_dialogFixedHost = nullptr;
+    return;
+  }
+  if (event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_LOCATIONCHANGE) {
+    return;
+  }
+  if (event == EVENT_OBJECT_SHOW) {
+    if (window == g_dialogShowing) {
+      g_dialogShowing = nullptr;  // the show we asked for
+      return;
+    }
+    if (!IsDialogHost(window) || !IsWindowVisible(window)) {
+      return;
+    }
+    g_dialogHost = window;
+  } else if (window != g_dialogHost) {
+    if (!IsDialogHost(window) || !IsWindowVisible(window)) {
+      return;
+    }
+    g_dialogHost = window;
+  }
+  RECT rect = {};
+  if (!GetWindowRect(window, &rect) || AtDialogAnchor(window, rect)) {
+    return;
+  }
+  if (window == g_dialogFixedHost && SameRect(rect, g_dialogFixedRect)) {
+    return;  // already re-shown at this exact spot
+  }
+  g_dialogFixedHost = window;
+  g_dialogFixedRect = rect;
+  g_dialogHiding = window;
+  ShowWindow(window, SW_HIDE);
+  g_dialogShowing = window;
+  ShowWindow(window, SW_SHOWNA);
+}
