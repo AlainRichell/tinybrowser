@@ -300,7 +300,9 @@ std::wstring BuildColourKeyScript() {
       L"var previousFilter=rootEl?rootEl.style.filter:'';"
       L"if(rootEl){rootEl.style.setProperty('filter',keyUrl,'important');}"
       L"var style=document.createElement('style');style.id='__tiny_key_style';"
-      L"style.textContent='html,body{background-color:transparent !important;"
+      // The corner backdrop would re-add the page background under the image's antialiased edge,
+      // and the key filter leaves those mixed pixels as a dark rim; keep it transparent like html/body.
+      L"style.textContent='html,body,#tiny-corner-backdrop{background-color:transparent !important;"
       L"background-image:none !important;scrollbar-width:none !important}"
       L"::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important}';"
       L"document.documentElement.appendChild(style);"

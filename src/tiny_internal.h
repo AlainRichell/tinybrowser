@@ -803,7 +803,7 @@ constexpr wchar_t kPageScript[] = LR"JS((function () {
     }
     if (!painted) { css += "background-color:#0f141b;"; }  // what the engine used to paint behind
     back.style.cssText = css;
-    body.insertBefore(back, body.firstChild);  // inside body: the colour key can still filter it
+    body.insertBefore(back, body.firstChild);  // inside body: the colour key style clears it too
     html.style.background = "none";
     body.style.background = "none";
     cornerBack = back;
