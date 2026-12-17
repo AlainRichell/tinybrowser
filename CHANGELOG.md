@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.2.4 - 2026-12-17
+
+- **El borde de la silueta con color transparentado vuelve a quedar limpio.** Desde que el fondo de
+  la página se pinta en un div (`#tiny-corner-backdrop`), la imagen se mezcla con ese fondo antes
+  del filtro del color clave y los píxeles del antialias quedaban opacos como un halo oscuro
+  alrededor de la figura, como si el recorte fuera rasposo. El estilo del color clave ahora también
+  deja transparente ese div, como hacía con `html`/`body` antes de la 1.1.23, y el antialias queda
+  como antes.
+- La versión sube a **1.2.4**.
+
 ## 1.2.3 - 2026-12-15
 
 - **Mover o redimensionar una ventana la deja en primer plano.** El press que arranca el gesto lo
@@ -13,12 +23,6 @@
   detrás de todo y sin foco. Ahora el clic sobre ese panel le entrega a Windows el permiso de
   primer plano en el momento del clic, y la carpeta (o lo que se abra desde ahí) sale enfocada y
   adelante, como con el hosting con ventana de la 1.1.22.
-- **El borde de la silueta con color transparentado vuelve a quedar limpio.** Desde que el fondo de
-  la página se pinta en un div (`#tiny-corner-backdrop`), la imagen se mezcla con ese fondo antes
-  del filtro del color clave y los píxeles del antialias quedaban opacos como un halo oscuro
-  alrededor de la figura, como si el recorte fuera rasposo. El estilo del color clave ahora también
-  deja transparente ese div, como hacía con `html`/`body` antes de la 1.1.23, y el antialias queda
-  como antes.
 - La versión sube a **1.2.3**.
 
 ## 1.2.2 - 2026-12-15

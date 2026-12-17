@@ -12,7 +12,7 @@
 window that sits in a corner of your desktop over whatever else you are doing. Type an address (or a
 search) and it navigates right there, with the same engine Edge uses.
 
-**847,360 bytes.** One `.exe`. No installer, no Python, no .NET, no VC++ redistributable: copy it to
+**847,872 bytes.** One `.exe`. No installer, no Python, no .NET, no VC++ redistributable: copy it to
 any Windows PC and it runs.
 
 **[Download](https://github.com/AlainRichell/tinybrowser/releases/latest)** ·
