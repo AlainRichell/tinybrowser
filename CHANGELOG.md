@@ -10,7 +10,9 @@
   cuándo ese diálogo aparece o se mueve en su propio proceso y, cada vez que queda corrido de su
   anclaje vertical, lo oculta y lo vuelve a mostrar en el mismo instante (las dos llamadas van
   seguidas, antes de que se pinte el cuadro siguiente): el rectángulo negro no llega a verse, los
-  márgenes quedan transparentes y el panel aparece a la velocidad de siempre.
+  márgenes quedan transparentes y el panel aparece a la velocidad de siempre. También lo reasienta
+  al volver a su anclaje (por ejemplo al limpiar el historial de descargas, que encoge el panel y lo
+  mete de nuevo en la ventana), porque ese movimiento del runtime deja los márgenes negros igual.
 - La versión sube a **1.2.5**.
 
 ## 1.2.4 - 2026-12-17

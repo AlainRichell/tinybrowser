@@ -308,14 +308,18 @@ void CALLBACK OnOwnWindowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG obj
     g_dialogHost = window;
   }
   RECT rect = {};
-  if (!GetWindowRect(window, &rect) || AtDialogAnchor(window, rect)) {
+  if (!GetWindowRect(window, &rect)) {
     return;
+  }
+  const bool anchored = AtDialogAnchor(window, rect);
+  if (anchored && window != g_dialogFixedHost) {
+    return;  // an anchored bubble that never moved comes out clean
   }
   if (window == g_dialogFixedHost && SameRect(rect, g_dialogFixedRect)) {
     return;  // already re-shown at this exact spot
   }
-  g_dialogFixedHost = window;
-  g_dialogFixedRect = rect;
+  g_dialogFixedHost = anchored ? nullptr : window;
+  g_dialogFixedRect = anchored ? RECT{} : rect;
   g_dialogHiding = window;
   ShowWindow(window, SW_HIDE);
   g_dialogShowing = window;
